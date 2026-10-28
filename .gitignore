@@ -1,0 +1,12 @@
+/dist/
+/artifacts/
+*.test
+.DS_Store
+
+# Only ship the selected artwork; keep design experiments local.
+/packaging/brand/*
+!/packaging/brand/app-icon.png
+!/packaging/brand/kSana.icns
+!/packaging/brand/kSana.iconset/
+/internal/app/assets/brand/app-icon.png
+/internal/app/assets/brand/mark.png

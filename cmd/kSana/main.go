@@ -1,0 +1,30 @@
+package main
+
+import (
+	"flag"
+	"log"
+	"os"
+
+	"kSana/internal/app"
+)
+
+func main() {
+	var opts app.Options
+	flag.BoolVar(&opts.Demo, "demo", false, "使用生成的演示图测试框选和标注，无需屏幕录制权限")
+	flag.BoolVar(&opts.EditorDemo, "editor-demo", false, "直接打开独立截图编辑器演示")
+	flag.BoolVar(&opts.VerifyEditor, "verify-editor", false, "隐藏窗口验证原生编辑器、PNG 保存和剪贴板回读，随后退出")
+	flag.BoolVar(&opts.VerifyOverlay, "verify-overlay", false, "使用演示图验证截图浮层与屏幕边界，随后退出；无需截图权限")
+	flag.BoolVar(&opts.Capture, "capture", false, "启动后立即截图")
+	flag.BoolVar(&opts.Smoke, "smoke-test", false, "实际采集显示器，保存第一屏 PNG 后退出；失败时返回非零状态")
+	flag.StringVar(&opts.SmokeOutput, "smoke-output", "native-capture.png", "冒烟测试输出文件")
+	flag.IntVar(&opts.SmokeCount, "smoke-count", 1, "同一进程连续采集次数，用于区分首次和后续采集耗时")
+	flag.Parse()
+
+	if opts.SmokeCount < 1 {
+		opts.SmokeCount = 1
+	}
+	if err := app.Run(opts); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
