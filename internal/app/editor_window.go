@@ -511,15 +511,24 @@ func (e *shotEditor) optionsBar(c *ui.Context) {
 					{"蓝色", color.RGBA{45, 119, 237, 255}}, {"紫色", color.RGBA{151, 89, 214, 255}}, {"黑色", color.RGBA{0, 0, 0, 255}}, {"白色", color.RGBA{255, 255, 255, 255}},
 				} {
 					selected := e.ink == item.ink
-					swatch := ui.Button(c.Key(item.name), "").HandleInput(e.handleEditCommand).Label(item.name).Tooltip(item.name).Size(28, 28).Background(ui.Color{R: item.ink.R, G: item.ink.G, B: item.ink.B, A: 255}).Radius(14).Border(1, t.Border).Selected(selected).Disabled(e.busy)
+					swatch := ui.Button(c.Key(item.name), "").HandleInput(e.handleEditCommand).Label(item.name).Tooltip(item.name).Size(28, 28).Padding(0).Shrink(0).Background(ui.Color{R: item.ink.R, G: item.ink.G, B: item.ink.B, A: 255}).Radius(14).Border(1, t.Border).Selected(selected).Disabled(e.busy)
 					if selected {
 						swatch.Border(2, t.Accent)
-						swatch.Children(func() {
-							text := ui.RGB(255, 255, 255)
+						swatch.Draw(func(p *ui.Painter, r ui.Rect) {
+							// Selected supplies accessibility state; retain the swatch color
+							// instead of the framework's default accent-colored face.
+							p.Fill(r, ui.Color{R: item.ink.R, G: item.ink.G, B: item.ink.B, A: 255}, 14)
+							p.Stroke(r, t.Accent, 14, 2)
+							ink := ui.RGB(255, 255, 255)
 							if item.name == "黄色" || item.name == "白色" {
-								text = ui.RGB(0, 0, 0)
+								ink = ui.RGB(0, 0, 0)
 							}
-							ui.Text(c, "✓").FontSize(13).Bold().TextColor(text)
+							x, y := r.X+r.W/2, r.Y+r.H/2
+							var check ui.Path
+							check.MoveTo(x-5, y)
+							check.LineTo(x-1, y+4)
+							check.LineTo(x+5, y-4)
+							p.StrokePath(&check, 1.8, ink)
 						})
 					}
 					if swatch.Clicked() {
