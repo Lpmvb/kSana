@@ -48,7 +48,10 @@ func (a *App) showEditorDocument(doc *editor.Document) {
 	}
 	e := newShotEditor(doc)
 	a.editor = e
-	e.onStateChanged = a.syncApplicationMenu
+	e.onStateChanged = func() {
+		a.syncApplicationMenu()
+		e.refreshPNGSize()
+	}
 	e.onExport = func(save bool) { a.exportEditor(e, save) }
 	e.onCopyText = mygo.Clipboard.WriteText
 	e.onPin = func(pin bool) { e.win.SetAlwaysOnTop(pin) }
@@ -64,6 +67,7 @@ func (a *App) showEditorDocument(doc *editor.Document) {
 	e.win.OnFocus(a.syncApplicationMenu)
 	e.win.OnBlur(a.syncApplicationMenu)
 	e.win.OnClosed(func() {
+		e.closed = true
 		if a.editor == e {
 			a.editor = nil
 		}
@@ -79,6 +83,7 @@ func (a *App) showEditorDocument(doc *editor.Document) {
 		e.win.Show()
 		e.win.Focus()
 	}
+	e.refreshPNGSize()
 }
 
 func (a *App) exportEditor(e *shotEditor, save bool) {
