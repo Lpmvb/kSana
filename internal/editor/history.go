@@ -7,11 +7,8 @@ type snapshot struct {
 type History struct{ past, future []snapshot }
 
 func take(d *Document) snapshot {
-	s := snapshot{selection: d.Selection, marks: append([]Mark(nil), d.Marks...)}
-	for i := range s.marks {
-		s.marks[i].Points = append([]Point(nil), s.marks[i].Points...)
-	}
-	return s
+	copy := d.Snapshot()
+	return snapshot{selection: copy.Selection, marks: copy.Marks}
 }
 func apply(d *Document, s snapshot) { d.Selection = s.selection; d.Marks = s.marks }
 func (h *History) Record(d *Document) {
@@ -22,23 +19,20 @@ func (h *History) Record(d *Document) {
 	}
 }
 func (h *History) Undo(d *Document) bool {
-	if len(h.past) == 0 {
-		return false
-	}
-	h.future = append(h.future, take(d))
-	i := len(h.past) - 1
-	apply(d, h.past[i])
-	h.past = h.past[:i]
-	return true
+	return transferHistory(d, &h.past, &h.future)
 }
 func (h *History) Redo(d *Document) bool {
-	if len(h.future) == 0 {
+	return transferHistory(d, &h.future, &h.past)
+}
+
+func transferHistory(d *Document, from, to *[]snapshot) bool {
+	if len(*from) == 0 {
 		return false
 	}
-	h.past = append(h.past, take(d))
-	i := len(h.future) - 1
-	apply(d, h.future[i])
-	h.future = h.future[:i]
+	*to = append(*to, take(d))
+	i := len(*from) - 1
+	apply(d, (*from)[i])
+	*from = (*from)[:i]
 	return true
 }
 func (h *History) CanUndo() bool { return len(h.past) > 0 }

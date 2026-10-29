@@ -28,17 +28,18 @@ func chromeBackground(c *ui.Context) ui.Color {
 }
 
 func glassSurface(c *ui.Context) ui.Color {
-	if usesGlass(c) {
-		return c.Theme().Surface.Alpha(.34)
-	}
-	return c.Theme().Surface
+	return glassTint(c, c.Theme().Surface, .34)
 }
 
 func glassBorder(c *ui.Context) ui.Color {
+	return glassTint(c, c.Theme().Border, .6)
+}
+
+func glassTint(c *ui.Context, ink ui.Color, opacity float32) ui.Color {
 	if usesGlass(c) {
-		return c.Theme().Border.Alpha(.6)
+		return ink.Alpha(opacity)
 	}
-	return c.Theme().Border
+	return ink
 }
 
 func allowsGlass(c *ui.Context) bool {
