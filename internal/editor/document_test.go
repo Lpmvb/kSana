@@ -129,3 +129,12 @@ func TestExtendedToolsExportColorAndMeasurement(t *testing.T) {
 		t.Fatalf("wrong measurement %q", label)
 	}
 }
+
+func TestSnapshotGeometrySurvivesLiveStrokeMove(t *testing.T) {
+	d := Document{Marks: []Mark{{Tool: Pencil, A: Point{10, 20}, Points: []Point{{10, 20}, {30, 40}}}}}
+	frozen := d.Snapshot()
+	d.Marks[0].Move(50, 60)
+	if frozen.Marks[0].A != (Point{10, 20}) || frozen.Marks[0].Points[0] != (Point{10, 20}) || frozen.Marks[0].Points[1] != (Point{30, 40}) {
+		t.Fatal("background export snapshot changed during a live stroke move")
+	}
+}

@@ -90,11 +90,10 @@ func (m *Mark) Move(dx, dy float64) {
 	m.A.Y += dy
 	m.B.X += dx
 	m.B.Y += dy
-	points := make([]Point, len(m.Points))
-	for i, p := range m.Points {
-		points[i] = Point{p.X + dx, p.Y + dy}
+	for i := range m.Points {
+		m.Points[i].X += dx
+		m.Points[i].Y += dy
 	}
-	m.Points = points
 }
 
 type Document struct {
@@ -102,6 +101,17 @@ type Document struct {
 	Width, Height float64
 	Selection     Rect
 	Marks         []Mark
+}
+
+// Snapshot freezes editable geometry for asynchronous export; image pixels
+// are immutable and shared. Mark.Move may update live point slices in place.
+func (d *Document) Snapshot() Document {
+	out := *d
+	out.Marks = append([]Mark(nil), d.Marks...)
+	for i := range out.Marks {
+		out.Marks[i].Points = append([]Point(nil), out.Marks[i].Points...)
+	}
+	return out
 }
 
 func (d *Document) Clamp(p Point) Point {

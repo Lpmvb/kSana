@@ -28,10 +28,10 @@ func testShotEditor() *shotEditor {
 func editorScreenPoint(e *shotEditor, p editor.Point) (float32, float32) {
 	dest, z := e.camera(e.viewW, e.viewH)
 	extra := float64(0)
-	if e.tool == editor.Text || e.palette || e.more {
-		extra = 46
+	if e.optionsVisible() {
+		extra = editorOptionsHeight
 	}
-	return float32(dest.X + (p.X-e.doc.Selection.X)*z), float32(64 + extra + dest.Y + (p.Y-e.doc.Selection.Y)*z)
+	return float32(dest.X + (p.X-e.doc.Selection.X)*z), float32(editorToolbarHeight + extra + dest.Y + (p.Y-e.doc.Selection.Y)*z)
 }
 func dragInEditor(tt *ui.Tester, e *shotEditor, a, b editor.Point) {
 	x, y := editorScreenPoint(e, a)

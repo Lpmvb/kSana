@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"kSana/internal/appearance"
 	"kSana/internal/capture"
 	"kSana/internal/editor"
 	"kSana/internal/session"
@@ -50,6 +51,11 @@ type App struct {
 	editor                      *shotEditor
 	shortcutRecorder            shortcutRecorder
 	permissionRequestPending    bool
+	permissionPanelDeferred     bool
+	choosingDirectory           bool
+	settingsError               bool
+	menuItems                   map[string]*mygo.MenuItem
+	appMenu                     *mygo.Menu
 }
 
 func Run(opts Options) error {
@@ -66,23 +72,28 @@ func Run(opts Options) error {
 }
 
 func (a *App) ready() {
+	appearance.Initialize()
 	if a.opts.VerifyOverlay {
 		a.verifyOverlay()
 		return
 	}
 	a.loadSettings()
+	a.installApplicationMenu()
 	a.panel = mygo.NewWindow(mygo.WindowOptions{
-		Title: "kSana", Width: 520, Height: 500, Hidden: true, DisableResize: true,
-		DisableFullScreen: true, Content: ui.View(a.panelView),
+		Vibrancy: mygo.VibrancyGlass,
+		Title:    "kSana 设置", Width: 520, Height: 480, Hidden: true, DisableResize: true,
+		DisableFullScreen: true, DisableMinimize: true, DisableMaximize: true, Content: ui.View(a.panelView),
 	})
+	appearance.SquareWindowMaterial(a.panel.NativeHandle())
 	a.panel.OnClose(func(e *mygo.CloseEvent) {
 		a.shortcutRecorder.stop()
 		if !a.quitting {
 			e.PreventDefault()
 			a.panel.Hide()
+			a.shortcut, a.directory = a.config.Shortcut, a.config.Directory
 		}
 	})
-	a.panel.OnFocus(func() { a.panel.Update(func() {}) })
+	a.panel.OnFocus(func() { a.panel.Update(func() {}); a.syncApplicationMenu() })
 	a.panel.OnBlur(func() { a.shortcutRecorder.stop() })
 	a.shortcutRecorder.onBegin = func() {
 		mygo.GlobalShortcut.Unregister(a.config.Shortcut)
@@ -103,7 +114,7 @@ func (a *App) ready() {
 	}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "开始截图", Click: func(*mygo.MenuItem, *mygo.Window) { a.start() }},
-		{Label: "设置与权限…", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel() }},
+		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel() }},
 		mygo.Separator(), {Role: mygo.RoleQuit},
 	})
 	a.tray.OnClick(a.start)
@@ -122,6 +133,9 @@ func (a *App) ready() {
 		img := demoImage(720, 400)
 		doc := &editor.Document{Image: img, Width: 720, Height: 400}
 		doc.SelectAll()
+		if a.opts.VerifyEditor {
+			doc.Marks = nativeVerificationMarks()
+		}
 		a.showEditorDocument(doc)
 		if a.opts.VerifyEditor {
 			go a.verifyEditor()
@@ -133,7 +147,14 @@ func (a *App) ready() {
 	}
 }
 
-func (a *App) showPanel() { a.panel.Show(); a.panel.Focus() }
+func (a *App) showPanel() {
+	if a.permissionRequestPending {
+		a.permissionPanelDeferred = true
+		return
+	}
+	a.panel.Show()
+	a.panel.Focus()
+}
 func (a *App) fail(err error) {
 	log.Print(err)
 	a.status = err.Error()
@@ -149,7 +170,7 @@ func (a *App) fail(err error) {
 }
 
 func (a *App) start() {
-	if a.exporting || a.quitting {
+	if a.exporting || a.quitting || a.permissionRequestPending {
 		return
 	}
 	token, ok := a.gate.Begin()
@@ -278,8 +299,7 @@ func (a *App) export(o *overlay, save bool) {
 	}
 	a.exporting = true
 	// Export gets an immutable snapshot; stop can safely drop the UI's references.
-	doc := *o.doc
-	doc.Marks = append([]editor.Mark(nil), doc.Marks...)
+	doc := o.doc.Snapshot()
 	directory := a.config.Directory
 	a.stop()
 	go func() {

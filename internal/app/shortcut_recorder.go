@@ -66,7 +66,7 @@ func (r *shortcutRecorder) view(c *ui.Context, value *string) {
 			r.stop()
 			return true
 		})
-	if box.Clicked() {
+	if box.Clicked() || box.Shortcut(0, ui.KeyEnter) || box.Shortcut(0, ui.KeySpace) {
 		box.Focus()
 		if !r.recording {
 			r.recording = true
@@ -81,7 +81,7 @@ func (r *shortcutRecorder) view(c *ui.Context, value *string) {
 	}
 	label := displayShortcut(*value) + "  · 点击修改"
 	if r.recording {
-		box.Border(1, t.Accent)
+		box.Border(2, t.Accent)
 		label = "请按下快捷键…  Esc 取消"
 		if r.hint != "" {
 			label = r.hint

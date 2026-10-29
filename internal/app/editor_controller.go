@@ -48,26 +48,32 @@ func (a *App) showEditorDocument(doc *editor.Document) {
 	}
 	e := newShotEditor(doc)
 	a.editor = e
+	e.onStateChanged = a.syncApplicationMenu
 	e.onExport = func(save bool) { a.exportEditor(e, save) }
-	e.onCopyText = func(s string) {
-		mygo.Clipboard.WriteText(s)
-	}
+	e.onCopyText = mygo.Clipboard.WriteText
 	e.onPin = func(pin bool) { e.win.SetAlwaysOnTop(pin) }
 	e.onClose = func() { e.win.Close() }
 	e.onRetake = func() { a.start() }
 	e.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: "kSana", Width: 1240, Height: 800, MinWidth: 1100, MinHeight: 450,
+		Vibrancy: mygo.VibrancyGlass,
+		Title:    "截图", Width: 1240, Height: 800, MinWidth: 980, MinHeight: 450,
 		Hidden:        a.opts.VerifyEditor,
 		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 18, Y: 24},
 		StateKey: "editor", Content: ui.View(e.view),
 	})
+	e.win.OnFocus(a.syncApplicationMenu)
+	e.win.OnBlur(a.syncApplicationMenu)
 	e.win.OnClosed(func() {
 		if a.editor == e {
 			a.editor = nil
 		}
 		e.bitmap = nil
+		e.checker = checkerCache{}
+		e.strokes = nil
+		e.draftStroke = strokeCache{}
 		e.doc.Image = nil
 		e.doc.Marks = nil
+		a.syncApplicationMenu()
 	})
 	if !a.opts.VerifyEditor {
 		e.win.Show()
@@ -80,10 +86,12 @@ func (a *App) exportEditor(e *shotEditor, save bool) {
 		return
 	}
 	a.exporting = true
-	snapshot := *e.doc
-	snapshot.Marks = append([]editor.Mark(nil), e.doc.Marks...)
+	e.busy = true
+	e.statusError = false
+	snapshot := e.doc.Snapshot()
 	directory := a.config.Directory
 	e.status = "正在导出…"
+	e.win.Update(func() {})
 	go func() {
 		began := time.Now()
 		img, err := snapshot.Render(capture.DrawTextColor)
@@ -98,6 +106,7 @@ func (a *App) exportEditor(e *shotEditor, save bool) {
 		}
 		mygo.RunOnMain(func() {
 			a.exporting = false
+			e.busy = false
 			if a.quitting {
 				return
 			}
@@ -117,6 +126,7 @@ func (a *App) exportEditor(e *shotEditor, save bool) {
 					e.onClose()
 				} else {
 					e.status = message
+					e.statusError = err != nil
 					e.win.Update(func() {})
 				}
 			}

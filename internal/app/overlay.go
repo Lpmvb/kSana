@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/editor"
 )
@@ -19,6 +20,7 @@ type overlay struct {
 	draft          *editor.Mark
 	text           string
 	magnify        bool
+	glassHints     bool
 	onActivate     func()
 	onCancel       func()
 	onExport       func(bool)
@@ -26,6 +28,7 @@ type overlay struct {
 }
 
 func (o *overlay) view(c *ui.Context) {
+	o.glassHints = allowsGlass(c)
 	if c.Shortcut(0, ui.KeyEscape) {
 		o.onCancel()
 		return
@@ -97,17 +100,8 @@ func (o *overlay) view(c *ui.Context) {
 		if !o.dragging && o.onEdit == nil {
 			o.toolbar(c)
 		}
-		if o.onEdit != nil && !o.dragging {
-			ui.Row(c).Absolute().Bottom(28).Left(28).Padding(12, 18).Gap(12).Background(ui.RGB(27, 31, 41)).Radius(10).Children(func() {
-				ui.Text(c, "拖动框选，松手进入编辑器 · Esc 取消").FontSize(13).TextColor(ui.RGB(255, 255, 255))
-				if ui.Button(c, "截取全屏").Clicked() {
-					o.doc.SelectAll()
-					o.onEdit()
-				}
-				if ui.Button(c, "取消").Clicked() {
-					o.onCancel()
-				}
-			})
+		if o.onEdit != nil {
+			o.captureHint(c)
 		}
 	})
 }
@@ -138,9 +132,21 @@ func (o *overlay) paint(p *ui.Painter, r ui.Rect, over bool) {
 		p.Stroke(sel, ui.RGB(255, 255, 255), 0, 1)
 		crop := o.doc.CropBounds()
 		label := fmt.Sprintf("%d × %d px", crop.Dx(), crop.Dy())
-		y := max(8, sel.Y-30)
-		p.Fill(ui.Rect{X: sel.X, Y: y, W: 160, H: 24}, ui.RGBA(20, 24, 34, 0.95), 5)
-		p.Text(sel.X+8, y+4, label, 12, ui.RGB(255, 255, 255))
+		width := min(float32(152), r.W-16)
+		x := max(float32(8), min(sel.X, r.W-width-8))
+		y := sel.Y - 34
+		if y < 8 {
+			y = min(r.H-36, sel.Y+sel.H+8)
+		}
+		y = max(float32(8), y)
+		badge := ui.Rect{X: x, Y: y, W: width, H: 28}
+		if o.glassHints {
+			glass.Paint(p, badge, 14, glass.Glass{Style: glass.Regular})
+		} else {
+			p.Fill(badge, p.Theme().Surface, 14)
+			p.Stroke(badge, p.Theme().Border, 14, 1)
+		}
+		p.Text(x+12, y+6, label, 12, p.Theme().Text)
 	} else {
 		p.Fill(r, shade, 0)
 	}
@@ -271,5 +277,34 @@ func (o *overlay) toolbar(c *ui.Context) {
 				o.onExport(false)
 			}
 		})
+	})
+}
+
+func (o *overlay) captureHint(c *ui.Context) {
+	w, _ := c.Size()
+	width := max(float32(260), min(float32(620), w-32))
+	panel := ui.Row(c.Key("capture-hint")).Absolute().Bottom(24).Left(max(8, (w-width)/2)).Width(width).Padding(10, 16).Gap(12).AlignItems(ui.Center).Radius(28)
+	if o.dragging {
+		panel.PassThrough()
+	}
+	hintMaterial(c, panel).Children(func() {
+		title, detail := "拖动选择截图区域", "松开鼠标后开始标注"
+		if o.dragging {
+			title = "松开鼠标完成框选"
+			detail = "Esc 取消本次截图"
+		}
+		ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, title).FontSize(13).Bold()
+			ui.Text(c, detail).FontSize(12).TextColor(c.Theme().TextMuted)
+		})
+		if !o.dragging {
+			if ui.Button(c, "全屏").Label("截取全屏").Tooltip("选择全屏 · ⌘A，Return 确认").Radius(16).Height(32).Clicked() {
+				o.doc.SelectAll()
+				o.onEdit()
+			}
+			if ui.Button(c, "取消").Tooltip("取消截图 · Esc").Radius(16).Height(32).Clicked() {
+				o.onCancel()
+			}
+		}
 	})
 }

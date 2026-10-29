@@ -14,48 +14,84 @@ import (
 )
 
 func (a *App) panelView(c *ui.Context) {
-	if !a.shortcutRecorder.recording && c.Shortcut(0, ui.KeyEscape) {
+	prepareGlass(c)
+	if !a.shortcutRecorder.recording && (c.Shortcut(0, ui.KeyEscape) || c.Shortcut(ui.Cmd, ui.KeyW)) {
 		if a.panel != nil {
 			a.panel.Close()
 		}
 		return
 	}
+	if c.Shortcut(ui.Cmd, ui.KeyS) && a.settingsDirty() && !a.shortcutRecorder.recording {
+		a.applySettings()
+	}
 	t := c.Theme()
-	ui.Scroll(c.Key("settings-scroll")).Fill().Padding(24).Gap(14).ScrollbarInsets(6, 4, 6, 0).Children(func() {
-		ui.Text(c, "kSana").FontSize(30).Bold()
-		ui.Text(c, "原生截图 · 按需采集 · 本地保存").FontSize(13).TextColor(t.TextMuted)
-		ui.Divider(c)
-		ui.Row(c).Gap(12).Children(func() {
-			if ui.PrimaryButton(c, "开始截图").Clicked() {
-				a.start()
-			}
-			if ui.Button(c, "检查截图权限").Disabled(a.permissionRequestPending).Clicked() {
-				a.checkPermissionOnOpen()
-			}
+	ui.Scroll(c.Key("settings-scroll")).Fill().Padding(22).Gap(14).ScrollbarInsets(6, 4, 6, 0).Children(func() {
+		ui.Column(c).Gap(4).Children(func() {
+			ui.Text(c, "设置").FontSize(22).Bold()
+			ui.Text(c, "kSana").FontSize(13).TextColor(t.TextMuted)
 		})
-		permission := "权限尚未确认，可点击“开始截图”由系统验证"
-		if capture.HasPermission() {
-			permission = "屏幕录制权限：已允许"
-		}
-		ui.Text(c, permission).FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, "全局快捷键").Bold()
-		a.shortcutRecorder.view(c, &a.shortcut)
-		ui.Text(c, "保存目录").Bold()
-		ui.TextInput(c.Key("directory"), &a.directory).WidthPercent(100)
-		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c, "应用设置").Clicked() {
-				a.applySettings()
-			}
-			ui.Text(c, "⌘C 复制并关闭 · ⌘S 保存 · Esc 关闭窗口").FontSize(11).TextColor(t.TextMuted)
+		ui.Column(c).WidthPercent(100).Padding(16).Gap(10).Background(glassSurface(c)).Border(1, glassBorder(c)).Radius(16).Children(func() {
+			ui.Text(c, "截图快捷键").FontSize(13).Bold()
+			a.shortcutRecorder.view(c, &a.shortcut)
+			ui.Text(c, "点击或按 Return 录入组合键；Esc 取消录入。").FontSize(12).TextColor(t.TextMuted)
+		})
+		ui.Column(c).WidthPercent(100).Padding(16).Gap(10).Background(glassSurface(c)).Border(1, glassBorder(c)).Radius(16).Children(func() {
+			ui.Text(c, "保存位置").FontSize(13).Bold()
+			ui.TextInput(c.Key("directory"), &a.directory).Label("保存目录").WidthPercent(100)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				if ui.Button(c, "选择文件夹…").Radius(14).Disabled(a.choosingDirectory).Clicked() {
+					a.chooseDirectory()
+				}
+				ui.Text(c, "PNG 图像保存到此文件夹。").FontSize(12).TextColor(t.TextMuted).Grow(1)
+			})
 		})
 		if a.status != "" {
-			ui.Text(c, a.status).FontSize(12)
+			ink := t.TextMuted
+			if a.settingsError {
+				ink = t.Danger
+			}
+			ui.Text(c, a.status).FontSize(12).TextColor(ink).Selectable()
 		}
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Text(c, "拖动框选后进入编辑器；右键菜单栏图标打开设置。").FontSize(11).TextColor(t.TextMuted).Grow(1)
-			ui.Button(c, "退出").OnClick(mygo.App.Quit)
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Spacer(c)
+			ui.Button(c, "退出").Radius(14).OnClick(mygo.App.Quit)
+			if ui.PrimaryButton(c, "保存").Radius(14).Tooltip("保存 · ⌘S").Disabled(!a.settingsDirty() || a.shortcutRecorder.recording || a.choosingDirectory).Clicked() {
+				a.applySettings()
+			}
 		})
 	})
+}
+
+func (a *App) settingsDirty() bool {
+	return strings.TrimSpace(a.shortcut) != a.config.Shortcut || strings.TrimSpace(a.directory) != a.config.Directory
+}
+
+func (a *App) chooseDirectory() {
+	if a.choosingDirectory {
+		return
+	}
+	a.choosingDirectory = true
+	parent, defaultPath := a.panel, a.directory
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Title: "选择截图保存位置", ButtonLabel: "选择", DefaultPath: defaultPath, Directory: true, CreateDirectories: true})
+		mygo.RunOnMain(func() {
+			a.choosingDirectory = false
+			if a.quitting {
+				return
+			}
+			if err != nil {
+				a.settingsError = true
+				a.status = "无法选择文件夹：" + err.Error()
+			} else if len(paths) > 0 {
+				a.directory = paths[0]
+				a.status = "保存位置已更改，点击保存生效。"
+				a.settingsError = false
+			}
+			if a.panel != nil {
+				a.panel.Update(func() {})
+			}
+		})
+	}()
 }
 
 func (a *App) checkPermissionOnOpen() {
@@ -70,6 +106,10 @@ func (a *App) checkPermissionOnOpen() {
 	}
 	a.permissionRequestPending = true
 	a.status = "正在申请屏幕录制权限…"
+	if a.panel != nil && a.panel.IsVisible() {
+		a.permissionPanelDeferred = true
+		a.panel.Hide()
+	}
 	go func() {
 		granted := capture.RequestPermission()
 		log.Printf("屏幕录制权限申请返回：已允许=%t", granted)
@@ -85,11 +125,19 @@ func (a *App) checkPermissionOnOpen() {
 			if a.panel != nil {
 				a.panel.Update(func() {})
 			}
+			// A denied request can return while macOS still presents its alert
+			// or System Settings. Never activate our window over that UI.
+			showPanel := granted && a.permissionPanelDeferred
+			a.permissionPanelDeferred = false
+			if showPanel {
+				a.showPanel()
+			}
 		})
 	}()
 }
 
 func (a *App) applySettings() {
+	a.settingsError = true
 	shortcut := strings.TrimSpace(a.shortcut)
 	directory := strings.TrimSpace(a.directory)
 	if !filepath.IsAbs(directory) {
@@ -121,7 +169,10 @@ func (a *App) applySettings() {
 	}
 	a.config = next
 	a.status = "设置已保存"
-	a.tray.SetToolTip("kSana · " + shortcut)
+	a.settingsError = false
+	if a.tray != nil {
+		a.tray.SetToolTip("kSana · " + shortcut)
+	}
 }
 
 func writeSettings(s settings) error {

@@ -35,12 +35,29 @@ var toolIcons = func() map[string]*ui.SVG {
 	return out
 }()
 
-func iconButton(c *ui.Context, icon, label, tip string, active bool) bool {
+func iconControl(c *ui.Context, icon, label, tip string, active bool, enabled ...bool) ui.Element {
 	b := ui.Button(c.Key(label), "").Label(label).Tooltip(tip).Size(36, 36).Padding(8).
-		Background(ui.Transparent).Border(0, ui.Transparent).Radius(7)
+		Background(ui.Transparent).Border(0, ui.Transparent).Radius(18)
+	if len(enabled) > 0 {
+		b.Disabled(!enabled[0])
+	}
+	if b.Hovered() {
+		b.Background(c.Theme().SurfaceHover.Alpha(.75))
+	}
+	if b.Pressed() {
+		b.Background(c.Theme().SurfacePressed.Alpha(.8))
+	}
+	b.Selected(active)
 	if active {
-		b.Background(c.Theme().SurfacePressed)
+		b.Background(c.Theme().SurfacePressed.Alpha(.8)).TextColor(c.Theme().Accent)
 	}
 	b.Children(func() { ui.Icon(c, toolIcons[icon]).Size(20, 20) })
-	return b.Clicked()
+	return b
+}
+
+func iconButton(c *ui.Context, icon, label, tip string, active bool, enabled ...bool) bool {
+	return iconControl(c, icon, label, tip, active, enabled...).Clicked()
+}
+func (e *shotEditor) iconButton(c *ui.Context, icon, label, tip string, active bool, enabled ...bool) bool {
+	return iconControl(c, icon, label, tip, active, enabled...).HandleInput(e.handleEditCommand).Clicked()
 }
