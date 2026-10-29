@@ -1,5 +1,7 @@
 /dist/
 /artifacts/
+/.metrics/
+/target/
 *.test
 .DS_Store
 

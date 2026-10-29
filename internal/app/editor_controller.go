@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"fmt"
-	"image/png"
 	"log"
 	"time"
 
@@ -99,13 +98,9 @@ func (a *App) exportEditor(e *shotEditor, save bool) {
 	e.win.Update(func() {})
 	go func() {
 		began := time.Now()
-		img, err := snapshot.Render(capture.DrawTextColor)
 		var buf bytes.Buffer
 		var path string
-		if err == nil {
-			enc := png.Encoder{CompressionLevel: png.BestSpeed}
-			err = enc.Encode(&buf, img)
-		}
+		err := writeDocumentPNG(&buf, snapshot)
 		if err == nil && save {
 			path, err = savePNG(directory, buf.Bytes())
 		}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"image/png"
 	"testing"
 
@@ -39,7 +40,7 @@ func TestPNGSizeMatchesExportAfterEditing(t *testing.T) {
 
 func TestPNGSizeRefreshesAfterEditUndoAndRedo(t *testing.T) {
 	e := testShotEditor()
-	e.pngMeasured, e.pngBytes = e.pngRevision, 2048
+	e.pngSize.complete(pngSizeResult{bytes: 2048})
 	if got := e.pngSizeLabel(); got != "PNG 2.0 KB" {
 		t.Fatal(got)
 	}
@@ -50,22 +51,50 @@ func TestPNGSizeRefreshesAfterEditUndoAndRedo(t *testing.T) {
 	if e.pngSizeLabel() != "PNG …" {
 		t.Fatal("edit retained old size")
 	}
-	revision := e.pngRevision
 	e.undo()
+	if e.pngSizeLabel() != "PNG …" {
+		t.Fatal("undo retained old size")
+	}
+	e.pngSize.complete(pngSizeResult{revision: e.pngSize.revision, bytes: 2048})
 	e.redo()
-	if e.pngRevision != revision+2 {
-		t.Fatal("undo/redo did not invalidate PNG size")
+	if e.pngSizeLabel() != "PNG …" {
+		t.Fatal("redo retained old size")
 	}
 }
 
 func TestPNGSizeFitsMinimumEditorWidth(t *testing.T) {
 	e := testShotEditor()
-	e.pngMeasured, e.pngBytes = e.pngRevision, 123*1024*1024
+	e.pngSize.complete(pngSizeResult{bytes: 123 * 1024 * 1024})
 	tt := ui.NewTester(e.view, 980, 700)
 	for _, label := range []string{"PNG 文件大小", "复制颜色", "适应窗口"} {
 		r, ok := tt.Find(label)
 		if !ok || r.X < 0 || r.X+r.W > 980 {
 			t.Fatalf("%s is outside footer: %+v", label, r)
 		}
+	}
+}
+
+func TestPNGSizeLabelBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		bytes int64
+		want  string
+	}{{0, "PNG 0 B"}, {1023, "PNG 1023 B"}, {1024, "PNG 1.0 KB"}, {1048575, "PNG 1024.0 KB"}, {1048576, "PNG 1.0 MB"}} {
+		e := testShotEditor()
+		e.pngSize.complete(pngSizeResult{bytes: tc.bytes})
+		if got := e.pngSizeLabel(); got != tc.want {
+			t.Fatalf("%d: got %q, want %q", tc.bytes, got, tc.want)
+		}
+	}
+	e := testShotEditor()
+	e.pngSize.complete(pngSizeResult{err: errors.New("encoding failed")})
+	if e.pngSizeLabel() != "PNG —" {
+		t.Fatal("failed encoding must not display a byte count")
+	}
+}
+
+func TestPNGSizeRejectsEmptyDocument(t *testing.T) {
+	n, err := encodedPNGSize(editor.Document{})
+	if err == nil || n != 0 {
+		t.Fatalf("invalid document encoded: bytes=%d error=%v", n, err)
 	}
 }

@@ -36,9 +36,8 @@ type shotEditor struct {
 	draft                                    *editor.Mark
 	text, status                             string
 	busy                                     bool
-	pngRevision, pngMeasured                 uint64
-	pngBytes                                 int64
-	pngPending, pngFailed, closed            bool
+	pngSize                                  pngSizeState
+	closed                                   bool
 	statusError                              bool
 	onStateChanged                           func()
 	viewW, viewH                             float64
@@ -52,7 +51,7 @@ type shotEditor struct {
 
 func newShotEditor(doc *editor.Document) *shotEditor {
 	return &shotEditor{doc: doc, bitmap: ui.NewBitmap(doc.Image), opaque: doc.Image.Opaque(), ink: color.RGBA{255, 64, 77, 255}, width: 3,
-		fit: true, zoom: 1, selected: -1, sample: color.RGBA{0, 0, 0, 255}, text: "文字", status: "", pngRevision: 1}
+		fit: true, zoom: 1, selected: -1, sample: color.RGBA{0, 0, 0, 255}, text: "文字", status: ""}
 }
 
 func (e *shotEditor) view(c *ui.Context) {
@@ -165,7 +164,7 @@ func (e *shotEditor) undo() {
 	}
 	e.selected = -1
 	e.status = "已撤销"
-	e.pngRevision++
+	e.pngSize.invalidate()
 	e.statusError = false
 }
 func (e *shotEditor) redo() {
@@ -174,7 +173,7 @@ func (e *shotEditor) redo() {
 	}
 	e.selected = -1
 	e.status = "已重做"
-	e.pngRevision++
+	e.pngSize.invalidate()
 	e.statusError = false
 }
 func (e *shotEditor) deleteSelected() {
@@ -186,7 +185,7 @@ func (e *shotEditor) deleteSelected() {
 	e.doc.Marks = append(e.doc.Marks[:i:i], e.doc.Marks[i+1:]...)
 	e.selected = -1
 	e.status = "已删除标注"
-	e.pngRevision++
+	e.pngSize.invalidate()
 	e.statusError = false
 }
 func (e *shotEditor) sampleHex() string {
@@ -227,7 +226,7 @@ func (e *shotEditor) input(point editor.Point, held, over bool, z float64) {
 				if r.Contains(point) {
 					e.selected = i
 					e.history.Record(e.doc)
-					e.pngRevision++
+					e.pngSize.invalidate()
 					break
 				}
 			}
@@ -252,7 +251,7 @@ func (e *shotEditor) input(point editor.Point, held, over bool, z float64) {
 			if e.text != "" {
 				e.history.Record(e.doc)
 				e.doc.Marks = append(e.doc.Marks, editor.Mark{Tool: editor.Text, A: point, Text: e.text, Color: e.ink})
-				e.pngRevision++
+				e.pngSize.invalidate()
 			}
 		default:
 			e.draft = &editor.Mark{Tool: e.tool, A: point, B: point, Color: e.ink, Width: e.width}
@@ -289,14 +288,14 @@ func (e *shotEditor) input(point editor.Point, held, over bool, z float64) {
 		if e.draft != nil && (math.Hypot(e.draft.B.X-e.draft.A.X, e.draft.B.Y-e.draft.A.Y) > 1/z || len(e.draft.Points) > 1) {
 			e.history.Record(e.doc)
 			if e.tool == editor.Crop {
-				e.pngRevision++
+				e.pngSize.invalidate()
 				e.doc.Selection = editor.Between(e.draft.A, e.draft.B)
 				e.pan = editor.Point{}
 				e.fit = true
 				e.tool = editor.Select
 			} else {
 				e.doc.Marks = append(e.doc.Marks, *e.draft)
-				e.pngRevision++
+				e.pngSize.invalidate()
 			}
 		}
 		e.draft = nil

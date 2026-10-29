@@ -304,13 +304,9 @@ func (a *App) export(o *overlay, save bool) {
 	a.stop()
 	go func() {
 		began := time.Now()
-		img, err := doc.Render(capture.DrawTextColor)
 		var data bytes.Buffer
 		var path string
-		if err == nil {
-			enc := png.Encoder{CompressionLevel: png.BestSpeed}
-			err = enc.Encode(&data, img)
-		}
+		err := writeDocumentPNG(&data, doc)
 		if err == nil && save {
 			path, err = savePNG(directory, data.Bytes())
 		}
