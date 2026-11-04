@@ -41,6 +41,70 @@ func Display(ctx context.Context, id uint32) (*image.RGBA, error) {
 	}
 	frame := C.ms_capture(C.uint32_t(id))
 	defer C.ms_free_frame(frame)
+	return frameImage(ctx, frame, "capture")
+}
+
+// Window is an on-screen application window in screen coordinates, the
+// same top-left point space as mygo.Screen.Displays.
+type Window struct {
+	ID                  uint32
+	X, Y, Width, Height float64
+	App, Title          string
+}
+
+// ListWindows returns shareable windows front to back. It reads window
+// metadata only; no screen pixels are captured and no permission prompt
+// appears. Window titles are empty when screen recording is not allowed.
+func ListWindows() ([]Window, error) {
+	var count C.size_t
+	list := C.ms_list_windows(&count)
+	if list == nil {
+		return nil, nil
+	}
+	defer C.ms_free_windows(list, count)
+	native := unsafe.Slice(list, int(count))
+	windows := make([]Window, 0, len(native))
+	for _, w := range native {
+		app, title := "", ""
+		if w.application != nil {
+			app = C.GoString(w.application)
+		}
+		if w.title != nil {
+			title = C.GoString(w.title)
+		}
+		windows = append(windows, Window{
+			ID: uint32(w.window_id), X: float64(w.x), Y: float64(w.y),
+			Width: float64(w.width), Height: float64(w.height),
+			App: app, Title: title,
+		})
+	}
+	return windows, nil
+}
+
+// WindowAt returns the topmost window containing the screen point. The
+// list keeps the system's front-to-back order, so the first match is the
+// window the pointer visibly covers.
+func WindowAt(windows []Window, x, y float64) (Window, bool) {
+	for _, w := range windows {
+		if x >= w.X && x < w.X+w.Width && y >= w.Y && y < w.Y+w.Height {
+			return w, true
+		}
+	}
+	return Window{}, false
+}
+
+// CaptureWindow renders one window without the desktop or the overlay
+// above it. It runs on a worker goroutine like Display.
+func CaptureWindow(ctx context.Context, id uint32) (*image.RGBA, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	frame := C.ms_capture_window(C.uint32_t(id))
+	defer C.ms_free_frame(frame)
+	return frameImage(ctx, frame, "window capture")
+}
+
+func frameImage(ctx context.Context, frame C.MSFrame, label string) (*image.RGBA, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -53,7 +117,7 @@ func Display(ctx context.Context, id uint32) (*image.RGBA, error) {
 	img := image.NewRGBA(image.Rect(0, 0, int(frame.width), int(frame.height)))
 	copy(img.Pix, unsafe.Slice((*byte)(unsafe.Pointer(frame.pixels)), int(frame.stride*frame.height)))
 	if os.Getenv("KSANA_TRACE") != "" {
-		log.Printf("capture phases: metadata=%.2fms system=%.2fms convert=%.2fms", float64(frame.metadata_ms), float64(frame.capture_ms), float64(frame.conversion_ms))
+		log.Printf("%s phases: metadata=%.2fms system=%.2fms convert=%.2fms", label, float64(frame.metadata_ms), float64(frame.capture_ms), float64(frame.conversion_ms))
 	}
 	return img, nil
 }
