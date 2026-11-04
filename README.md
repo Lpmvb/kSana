@@ -9,10 +9,11 @@
 
 - 默认快捷键：**⌘⇧2**。也可点击菜单栏截图图标。
 - 拖动框选，松手后进入独立编辑窗口。
+- 截图时按 **W**（或点底部“窗口”）进入窗口截图：移动鼠标高亮应用窗口，点击、**Enter** 或 **⌘C** 截取整个窗口；**W** 返回框选。
 - 编辑器 **⌘C / Enter** 复制成功后关闭窗口、**⌘S** 保存、**Esc** 关闭窗口。文字工具中 Enter 留给文字输入。
 - 图片默认保存到 **~/Pictures/kSana**；右键菜单栏图标 →“设置”可修改目录和快捷键。
 - 快捷键点击后直接按组合键录入，再点“应用设置”保存；Esc 取消录入，录入期间暂停原快捷键。
-- 截图时 **Esc** 取消、**⌘A** 选中全屏、**空格** 开关放大镜。
+- 截图时 **Esc** 取消、**⌘A** 选中全屏、**空格** 开关放大镜、**W** 切换窗口截图。菜单栏图标右键菜单和“文件”菜单也可直接“截取窗口”。
 
 ## 已实现功能
 
@@ -33,6 +34,8 @@
 | 缩放 | 放大、缩小、适应窗口；拖动空白区域平移 |
 | 撤销 / 重做 | ⌘Z / ⇧⌘Z，含绘制、移动、删除和裁切 |
 | 重新截图 | 重新框选，完成后替换当前编辑图像 |
+
+窗口截图通过 ScreenCaptureKit 单独渲染目标窗口，不受其他窗口遮挡，按窗口实际像素保存（Retina 2× 窗口得到 2× 像素），圆角外透明。窗口列表只包含当前空间可共享的普通窗口；悬浮面板、菜单栏、Dock 和全屏无标题的虚拟显示窗口不进入列表。跨屏窗口会截取完整内容，各显示器上的可见部分会一起高亮。窗口截图暂不添加 macOS 原生截图那样的窗口阴影。
 
 这是一个可运行的第一版，当前不包含 Shottr 的滚动长截图、OCR、对象缩放手柄或图像重采样。框选限制在单块显示器内；已接入多屏枚举和逐屏浮层，但本次只有单屏硬件验证。取色读取原始截图，不包含后加标注。
 
@@ -67,14 +70,17 @@
 生成明暗模式界面测试图：
 
     KSANA_ARTIFACTS=../../artifacts go test ./internal/app -run TestShotEditorToolsZoomCropUndoRedo -count=1
+    KSANA_ARTIFACTS=../../artifacts go test ./internal/app -run TestOverlayWindowMode -count=1
 
 真实系统采集和原生编辑器验证，需在有图形桌面的终端中运行：
 
     mkdir -p artifacts
     KSANA_TRACE=1 dist/kSana.app/Contents/MacOS/kSana --smoke-test --smoke-count 5 --smoke-output artifacts/native-capture.png
     dist/kSana.app/Contents/MacOS/kSana --verify-editor --smoke-output artifacts/native-editor.png
+    dist/kSana.app/Contents/MacOS/kSana --verify-window --smoke-output artifacts/native-window.png
+    dist/kSana.app/Contents/MacOS/kSana --window
 
-第一条验证 ScreenCaptureKit 采集并输出阶段耗时；第二条使用隐藏的真实 AppKit 窗口渲染编辑器，写入系统剪贴板后回读 PNG，核对图像尺寸与遮挡像素，再保存并回读 PNG。第二条会替换剪贴板内容。两条均在完成后退出，失败返回非零状态。
+前两条验证 ScreenCaptureKit 采集并输出阶段耗时；`--verify-editor` 使用隐藏的真实 AppKit 窗口渲染编辑器，写入系统剪贴板后回读 PNG，核对图像尺寸与遮挡像素，再保存并回读 PNG，会替换剪贴板内容。`--verify-window` 列出真实窗口，优先截取非整屏的最大窗口，核对图像与窗口点尺寸的比例后保存 PNG；需要截图权限和至少一个可见窗口。`--smoke-test`、`--verify-editor` 和 `--verify-window` 在完成后退出，失败返回非零状态。`--window` 启动后直接进入窗口截图模式，用于实机检查高亮、点击截取和编辑器衔接，需手动关闭。
 
 无需截图权限的交互演示：
 
