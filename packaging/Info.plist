@@ -12,5 +12,5 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSScreenCaptureUsageDescription</key><string>kSana 仅在你发起截图时采集屏幕，用于框选、标注和复制保存。</string>
+    <key>NSScreenCaptureUsageDescription</key><string>kSana 仅在你发起截图时采集屏幕，用于框选、截取应用窗口、标注和复制保存。</string>
 </dict></plist>

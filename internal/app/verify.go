@@ -2,11 +2,13 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -23,7 +25,7 @@ func (a *App) verifyOverlay() {
 	for i, display := range displays {
 		images[i] = demoImage(display.Bounds.Width, display.Bounds.Height)
 	}
-	a.showOverlays(displays, images, time.Now())
+	a.showOverlays(displays, images, time.Now(), context.Background(), 0, false)
 	check := func() {
 		if len(displays) == 0 {
 			a.smokeErr = fmt.Errorf("没有可验证的显示器")
@@ -49,6 +51,89 @@ func (a *App) verifyOverlay() {
 			mygo.App.Quit()
 		})
 	}()
+}
+
+// verifyWindow lists real windows and captures a representative one
+// without the desktop. It is an explicit CLI test, never run by normal
+// app startup.
+func (a *App) verifyWindow(displays []mygo.Display) {
+	err := a.verifyWindowOnce(displays)
+	mygo.RunOnMain(func() {
+		a.smokeErr = err
+		if err != nil {
+			log.Print("WINDOW VERIFY FAILED: ", err)
+		}
+		mygo.App.Quit()
+	})
+}
+
+func (a *App) verifyWindowOnce(displays []mygo.Display) error {
+	windows, err := capture.ListWindows()
+	if err != nil {
+		return fmt.Errorf("列出窗口：%w", err)
+	}
+	if len(windows) == 0 {
+		return fmt.Errorf("没有可截取的应用窗口，请先打开一个普通窗口")
+	}
+	best := verificationWindow(windows, displays)
+	img, err := capture.CaptureWindow(context.Background(), best.ID)
+	if err != nil {
+		return fmt.Errorf("截取窗口 %q：%w", best.App, err)
+	}
+	// The image must keep the window's aspect ratio at a whole-pixel scale:
+	// a display-sized image would mean the independent window filter failed.
+	sx := float64(img.Rect.Dx()) / best.Width
+	sy := float64(img.Rect.Dy()) / best.Height
+	if math.Abs(sx-sy) > 0.02 || sx < 0.99 || sx > 4.01 {
+		return fmt.Errorf("窗口图像 %dx%d 与窗口 %.0f×%.0f 的比例不一致（%.3f, %.3f）",
+			img.Rect.Dx(), img.Rect.Dy(), best.Width, best.Height, sx, sy)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return err
+	}
+	path := a.opts.SmokeOutput
+	if path == "" || path == "native-capture.png" {
+		path = "artifacts/native-window.png"
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil {
+		return err
+	}
+	log.Printf("WINDOW VERIFY PASS: %s %q %.0f×%.0f points -> %dx%d px, %s",
+		best.App, best.Title, best.Width, best.Height, img.Rect.Dx(), img.Rect.Dy(), path)
+	return nil
+}
+
+// verificationWindow prefers the largest window that is not a whole
+// display, so a display-sized result cannot pass as an independent window
+// capture. It falls back to the largest window when only display-sized
+// windows are on screen.
+func verificationWindow(windows []capture.Window, displays []mygo.Display) capture.Window {
+	var best, fallback capture.Window
+	var bestArea, fallbackArea float64
+	for _, w := range windows {
+		area := w.Width * w.Height
+		if area > fallbackArea {
+			fallback, fallbackArea = w, area
+		}
+		displaySized := false
+		for _, d := range displays {
+			if math.Abs(w.Width-float64(d.Bounds.Width)) < 2 && math.Abs(w.Height-float64(d.Bounds.Height)) < 2 {
+				displaySized = true
+				break
+			}
+		}
+		if !displaySized && area > bestArea {
+			best, bestArea = w, area
+		}
+	}
+	if bestArea > 0 {
+		return best
+	}
+	return fallback
 }
 
 // verifyEditor exercises real AppKit windows and the system clipboard.

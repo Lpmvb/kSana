@@ -26,9 +26,11 @@ import (
 
 type Options struct {
 	Demo, Capture, Smoke bool
+	Window               bool
 	EditorDemo           bool
 	VerifyEditor         bool
 	VerifyOverlay        bool
+	VerifyWindow         bool
 	SmokeOutput          string
 	SmokeCount           int
 }
@@ -77,6 +79,11 @@ func (a *App) ready() {
 		a.verifyOverlay()
 		return
 	}
+	if a.opts.VerifyWindow {
+		displays := mygo.Screen.Displays()
+		go a.verifyWindow(displays)
+		return
+	}
 	a.loadSettings()
 	a.installApplicationMenu()
 	a.panel = mygo.NewWindow(mygo.WindowOptions{
@@ -114,6 +121,7 @@ func (a *App) ready() {
 	}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "开始截图", Click: func(*mygo.MenuItem, *mygo.Window) { a.start() }},
+		{Label: "截取窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.startWindow() }},
 		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel() }},
 		mygo.Separator(), {Role: mygo.RoleQuit},
 	})
@@ -140,6 +148,8 @@ func (a *App) ready() {
 		if a.opts.VerifyEditor {
 			go a.verifyEditor()
 		}
+	} else if a.opts.Window {
+		a.startWindow()
 	} else if a.opts.Demo || a.opts.Capture || a.opts.Smoke {
 		a.start()
 	} else {
@@ -169,7 +179,17 @@ func (a *App) fail(err error) {
 	}
 }
 
-func (a *App) start() {
+func (a *App) start() { a.beginCapture(false) }
+
+func (a *App) startWindow() {
+	if a.opts.Demo || a.opts.VerifyOverlay {
+		a.start()
+		return
+	}
+	a.beginCapture(true)
+}
+
+func (a *App) beginCapture(windowMode bool) {
 	if a.exporting || a.quitting || a.permissionRequestPending {
 		return
 	}
@@ -231,16 +251,29 @@ func (a *App) start() {
 				a.finishSmoke(images, began)
 				return
 			}
-			a.showOverlays(displays, images, began)
+			a.showOverlays(displays, images, began, ctx, token, windowMode)
 		})
 	}()
 }
 
-func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began time.Time) {
+func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began time.Time, ctx context.Context, token uint64, windowMode bool) {
 	nearest := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).ID
+	windowsEnabled := !a.opts.Demo && !a.opts.VerifyOverlay
 	for i, d := range displays {
 		o := &overlay{doc: &editor.Document{Image: images[i], Width: float64(d.Bounds.Width), Height: float64(d.Bounds.Height)},
-			bitmap: ui.NewBitmap(images[i]), onCancel: a.stop}
+			bitmap: ui.NewBitmap(images[i]), onCancel: a.stop, sessionCtx: ctx, sessionToken: token,
+			screenBounds: ui.Rect{X: float32(d.Bounds.X), Y: float32(d.Bounds.Y), W: float32(d.Bounds.Width), H: float32(d.Bounds.Height)},
+			scale:        d.ScaleFactor}
+		// Demo and overlay verification have no screen-recording promise;
+		// window capture needs the live shareable windows and is hidden.
+		if windowsEnabled {
+			o.onWindowModeChanged = a.setWindowMode
+			o.onWindowCapture = func(win capture.Window) { a.captureWindow(o, win) }
+			o.cursor = func() (float64, float64) {
+				p := mygo.Screen.CursorScreenPoint()
+				return float64(p.X), float64(p.Y)
+			}
+		}
 		o.onActivate = func() {
 			for _, other := range a.overlays {
 				if other != o {
@@ -267,6 +300,11 @@ func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began 
 				a.stop()
 			}
 		})
+	}
+	// Enter window mode before showing, so the first visible frame already
+	// carries the window hint instead of flashing the region prompt.
+	if windowMode && windowsEnabled {
+		a.setWindowMode(true)
 	}
 	for i, o := range a.overlays {
 		o.win.ShowInactive()

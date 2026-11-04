@@ -43,6 +43,7 @@ func (a *App) installApplicationMenu() {
 		}},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			{Label: "开始截图", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.start() }},
+			{Label: "截取窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.startWindow() }},
 			command("save-image", "保存图像", "CmdOrCtrl+S", func(e *shotEditor) { e.onExport(true) }),
 			command("copy-image", "复制图像并关闭", "", func(e *shotEditor) { e.onExport(false) }),
 			mygo.Separator(), {Role: mygo.RoleClose},
