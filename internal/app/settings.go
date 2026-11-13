@@ -38,12 +38,15 @@ func (a *App) panelView(c *ui.Context) {
 		ui.Column(c).WidthPercent(100).Padding(16).Gap(10).Background(glassSurface(c)).Border(1, glassBorder(c)).Radius(16).Children(func() {
 			ui.Text(c, "保存与录屏").FontSize(13).Bold()
 			ui.TextInput(c.Key("directory"), &a.directory).Label("保存目录").WidthPercent(100)
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
 				if ui.Button(c, "选择文件夹…").Radius(14).Disabled(a.choosingDirectory).Clicked() {
 					a.chooseDirectory()
 				}
 				ui.Spacer(c)
-				ui.Checkbox(c, &a.recordAudio, "录制系统声音").Tooltip("截图 PNG 与录屏 MP4 保存到此文件夹；系统声音写入 MP4，麦克风暂不支持。")
+			})
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Checkbox(c, &a.recordAudio, "录制系统声音").Tooltip("系统声音会写入 MP4；不采集麦克风。")
+				ui.Text(c, "不含麦克风").FontSize(11).TextColor(t.TextMuted).MaxLines(1)
 			})
 		})
 		if a.status != "" {

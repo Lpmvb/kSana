@@ -79,12 +79,13 @@
 - `go test ./...`、`go test -race ./...`、`go vet ./...`。
 - 状态机：倒计时取消、开始阶段请求停止、保存中忽略重复停止、失败状态关闭、音频设置需要保存、旧 `settings.json` 缺省音轨为关闭；无头 HUD 的倒计时、计时、保存、失败状态与按钮。
 - 区域框选：录制模式隐藏标注工具栏；拖动返回选区和像素尺寸；`⌘A`/Enter 录制全屏；Esc 取消；生成 `artifacts/recording-selection.png` 检查遮罩、尺寸胶囊和“录制全屏/取消”布局。
-- 无头 HUD 生成 `artifacts/recording-hud.png`：280×68 深色圆角条、红点、`00:13`、停止按钮；倒计时/保存/失败文字和按钮均在窗口内。该图由 `ui.Tester` 生成，不是系统窗口合成截图；同一组图已复制到 `specs/screen-recording/impl-hud-*.png` 供 PR 查看。
+- 无头 HUD 生成 `artifacts/recording-hud.png`：280×68 玻璃圆角条、红点、`00:13`、红字停止按钮；倒计时/保存/失败文字和按钮均在窗口内。该图由 `ui.Tester` 生成；实现态图已复制到 `specs/screen-recording/impl-hud-*.png`，另有系统窗口实拍 `impl-hud-recording-real.png` 和设置页实拍 `impl-settings.png`。
 - 原生全屏：`--verify-record` 输出 3840×2160、1.97–1.99 秒、1.9–6.3 MB、无音轨；`kSana recording filter: apps=1 windows=1`，品红验证面板中心像素为背景色，不是品红。
 - 过滤竞态与修复：最初两次验证出现 `apps=0 windows=0`，品红面板实际进入录像（读到 `{255,64,255}`），但旧的 `G<40` 阈值没有识别。改为在 `ms_record_start` 内最多 5 次、每次间隔 100 ms 重新查询 `SCShareableContent`，让刚显示的 HUD/验证面板进入快照；验证阈值改为 `R>200 && B>200 && G<160`。修复后连续 3 次全屏、3 次区域和 2 次带声音录制均为 `apps=1 windows=1`，面板中心为背景色。
 - 原生区域：`--verify-record-region` 的 800×600 点选区输出 1600×1200、1.98–1.99 秒、0.1–0.5 MB；品红面板位于 `(400,320)` 的视频像素为背景色。
 - 系统声音：`--verify-record --record-audio` 输出 3840×2160、2.03–2.06 秒，`audio=true`；关闭时同一路径 `audio=false`，无音轨。
-- 实机 HUD 点击：`--record` 启动，倒计时后真实录制；用合成鼠标事件点击 HUD“停止”，日志从 `RECORDING START: 3840x2160` 到 `RECORDING SAVED` 恰好 2 秒，文件 4.4 MB，证明面板按钮可点击且只生成一个文件。
+- 实机 HUD 点击：`--record` 启动，倒计时后真实录制；用合成鼠标事件点击 HUD“停止”，日志从 `RECORDING START: 3840x2160` 到 `RECORDING SAVED` 恰好 2 秒，证明面板按钮可点击且只生成一个文件。改用 `VibrancyGlass` 后复测同样通过（2 秒、2.3 MB）。
+- 设置页回归：`ui.Tester` 在 488 pt 内容高度下加入长权限状态（两行）后，保存/退出按钮仍不被推移，滚动不改位置；实际 520 pt 窗口截图无滚动条；音频开关左对齐在目录按钮下方。
 - 实机区域流程：`--record-region` 显示冻结浮层；合成拖拽 `(200,200)→(1000,800)` 后浮层关闭并开始录制，选区 826×654 点输出 1652×1308，4 秒保存 806 KB。
 - 实机 Esc 取消：`--record-region` 显示浮层后合成 Esc，浮层关闭，日志没有 `RECORDING START`，输出路径不存在。
 - 退出收尾：录制中发送 SIGTERM，`OnBeforeQuit` 先停止并等待系统写完，日志 `RECORDING SAVED ON QUIT: duration=1s size=2035290`，文件可回读；进程退出前不重命名未完成文件。
@@ -107,5 +108,5 @@ CPU/RSS 来自应用进程内的 `getrusage(RUSAGE_SELF)`，不包含 ScreenCapt
 - 未验证录制中物理断开显示器；`OnDisplaysChanged` 会请求停止并保留可回读部分，但没有实机触发记录。
 - 音轨只验证“存在/不存在”，未用波形或听感确认系统声音内容、延迟或音量。
 - 区域拖动和 HUD 点击由合成 `CGEvent` 完成，未覆盖物理鼠标、VoiceOver 或系统“减少透明度”下的 HUD 外观。
-- HUD 设置了 `NSWindowSharingNone`，`screencapture` 不会截到它；实际窗口外观只通过无头渲染图和点击行为验证，未取得系统合成截图。
+- 生产 HUD 设置了 `NSWindowSharingNone`，`screencapture` 不会截到它；实际窗口外观通过一次临时关闭共享保护的构建实拍（`specs/screen-recording/impl-hud-recording-real.png`）核对，随后恢复保护并重新构建。点击行为另行验证。
 - 没有多显示器、混合缩放、全屏 Space、Intel Mac 或长时间（>1 分钟）录制的数据；没有 Instruments 帧时间/能耗曲线。

@@ -42,7 +42,7 @@ Current state:
 - 截图入口在 `internal/app/app.go`（`beginCapture`/`showOverlays`/`stop`）、`overlay.go`（冻结画面、框选、窗口模式、底部提示）、`menus.go`（应用菜单）和设置页 `settings.go`。
 - 保存目录、旧目录迁移、`settings.json` 兼容逻辑已存在；`savePNG` 使用纳秒时间戳 + `O_EXCL` 避免覆盖。
 - 菜单栏 `mygo.Tray` 支持动态菜单和 tooltip；`mygo.NewNotification` 可在打包应用里发通知；`mygo.Shell.ShowItemInFolder` 可定位文件。
-- HUD 可用 MyGo 原生 `ui` 窗口：`Panel` 浮于全屏应用之上、`Transparent` + `CornerRadius` 做圆角、`ui.Context.Now/After` 驱动计时；已有编辑器/浮层的 headless `ui.Tester` 测试模式。
+- HUD 可用 MyGo 原生 `ui` 窗口：`Panel` 浮于全屏应用之上、`VibrancyGlass` + `CornerRadius` 做圆角、`ui.Context.Now/After` 驱动计时；已有编辑器/浮层的 headless `ui.Tester` 测试模式。
 - 屏幕录制权限已由应用持有（`dist/kSana.app/Contents/MacOS/kSana --smoke-test` 实测 3840×2160，耗时约 1.0 s）。
 
 Feasibility spike（2026-11-13，/tmp/ksana-rec-spike，未入库）:
@@ -63,7 +63,7 @@ Resolved / remaining:
 1. 菜单栏图标右键或“文件”菜单 →“录制全屏” → HUD 显示 3 秒倒计时（可取消）→ 开始录制，HUD 显示计时 →“停止” → HUD 显示“正在保存” → 关闭并通知“录屏已保存”。
 2. 菜单栏图标右键或“文件”菜单 →“录制区域…” → 冻结画面浮层 → 拖动选区（或 ⌘A 全屏）→ 松开 → 浮层关闭，HUD 显示“正在开始” → 录制 → 停止并保存。
 3. 录制中左键点击菜单栏图标 → 停止并保存；再次左键点击才恢复截图行为。
-4. 设置 →“录屏”卡片 → 勾选“录制系统声音” → 保存设置 → 之后录制带系统声音。
+4. 设置 →“保存与录屏”卡片 → 勾选“录制系统声音” → 保存设置 → 之后录制带系统声音。
 
 Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；框选按 Esc → 关闭浮层，不产生文件；启动失败 → HUD 显示错误和“关闭”，不留下半成品；保存失败 → HUD 显示错误，通知失败原因。
 
@@ -84,8 +84,8 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Saved | “录屏已保存”+ 文件名，点击在 Finder 中显示 | AC5 |
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
-**Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“截图 PNG 与录屏 MP4 保存到此文件夹；系统声音写入 MP4，麦克风暂不支持。”
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。实现态无头截图：`specs/screen-recording/impl-hud-{counting,recording,saving,failed}.png`、`impl-region-selection.png`。
+**Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“不含麦克风”。
+**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与设置/框选提示一致的 `VibrancyGlass` 材质和主题文字，深色 mock 仅保留为对比稿；以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
 
 ### Technical
 **Data shape**:
@@ -150,6 +150,7 @@ Critique（2026-11-13，fresh-model review）:
 - 2026-11-13 录屏用 `SCRecordingOutput`，macOS 15+；截图仍支持 14（agent decision，spike 证据）。
 - 2026-11-13 系统声音默认关闭，设置页开关（agent decision，隐私保守）。
 - 2026-11-13 HUD 固定右上角、不抢焦点；停止后才写最终文件名（agent decision，沿用截图保存习惯）。
+- 2026-11-13 反馈后统一风格：HUD 改用与设置页/框选提示一致的 `VibrancyGlass`、主题文字和默认按钮样式（红点/红字表示录制与停止），不再使用深色自绘底；设置页高度从 480 调到 520，音频开关移到目录卡片内左对齐，长权限状态不再触发滚动条。
 
 ## Plan
 | Slice | Covers | Change locations | Check | Model | Group | Status |
@@ -172,7 +173,7 @@ Critique（2026-11-13，fresh-model review）:
 | Real region drag | `--record-region` + synthetic drag | 826×654 pt → 1652×1308, 4 s, 806 KB |
 | Esc cancel | `--record-region` + synthetic Esc | overlay closed, no `RECORDING START`, no file |
 | Quit finalize | SIGTERM during `--record` | 1 s clip, 2.0 MB, no crash |
-| HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | `artifacts/recording-hud.png`, `artifacts/recording-selection.png` |
+| HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | `specs/screen-recording/impl-hud-*.png`, `impl-region-selection.png`; actual `impl-hud-recording-real.png` |
 | 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording.mp4` | 23.3 MB, app CPU 186 ms, max RSS 116 MiB (single sample) |
 
 Detailed evidence and boundaries: [TESTING.md](../TESTING.md#2026-11-13-录屏).

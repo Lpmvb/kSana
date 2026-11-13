@@ -117,7 +117,7 @@ func (a *App) ready() {
 	a.installApplicationMenu()
 	a.panel = mygo.NewWindow(mygo.WindowOptions{
 		Vibrancy: mygo.VibrancyGlass,
-		Title:    "kSana 设置", Width: 520, Height: 480, Hidden: true, DisableResize: true,
+		Title:    "kSana 设置", Width: 520, Height: 520, Hidden: true, DisableResize: true,
 		DisableFullScreen: true, DisableMinimize: true, DisableMaximize: true, Content: ui.View(a.panelView),
 	})
 	appearance.SquareWindowMaterial(a.panel.NativeHandle())

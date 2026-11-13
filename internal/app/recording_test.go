@@ -188,7 +188,7 @@ func TestRegionRecordingFullScreenActionAndEscape(t *testing.T) {
 func TestSettingsRecordAudioCheckboxUpdatesDraft(t *testing.T) {
 	cfg := settings{Shortcut: "CmdOrCtrl+Shift+2", Directory: "/Users/test/Pictures/kSana"}
 	a := &App{config: cfg, shortcut: cfg.Shortcut, directory: cfg.Directory}
-	tt := ui.NewTester(a.panelView, 520, 448)
+	tt := ui.NewTester(a.panelView, 520, 488)
 	if err := tt.Click("录制系统声音"); err != nil {
 		t.Fatal(err)
 	}
