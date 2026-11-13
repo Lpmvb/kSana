@@ -1,8 +1,8 @@
 # 录屏支持
 
-Status: Verify | Size: L | Branch: feat/screen-recording | Updated: 2026-11-13
+Status: Accept | Size: L | Branch: feat/screen-recording | Updated: 2026-11-13
 Run: autopilot — release scope: PR, UI trial: keep（首个可运行切片后试一次）
-Next: ⑤ Verify 已完成；等待验收，然后提交 PR 和最终验证表。
+Next: ⑥ 等待用户验收 PR #1；验收通过后合并，并完成 retro。
 
 ## Requirement
 **Problem**: 目前 kSana 只能截取单帧图像。需要演示操作、复现问题或录教程的用户必须另装录屏工具，录完还要再导入其他工具；kSana 已有的框选、窗口枚举和保存目录帮不上忙。
@@ -170,6 +170,7 @@ Critique（2026-11-13，fresh-model review）:
 | Audio | `--verify-record --record-audio --smoke-output artifacts/native-recording-audio.mp4` | 3840×2160, 2.03–2.06 s, audio=true; off has no track |
 | Real HUD click | `--record` + synthetic click on HUD stop | 2 s, 4.4 MB, one file |
 | Real region drag | `--record-region` + synthetic drag | 826×654 pt → 1652×1308, 4 s, 806 KB |
+| Esc cancel | `--record-region` + synthetic Esc | overlay closed, no `RECORDING START`, no file |
 | Quit finalize | SIGTERM during `--record` | 1 s clip, 2.0 MB, no crash |
 | HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | `artifacts/recording-hud.png`, `artifacts/recording-selection.png` |
 | 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording.mp4` | 23.3 MB, app CPU 186 ms, max RSS 116 MiB (single sample) |
@@ -178,3 +179,26 @@ Detailed evidence and boundaries: [TESTING.md](../TESTING.md#2026-11-13-录屏).
 
 **Ship plan**: build `dist/kSana.app`; run `--smoke-test`, `--verify-window`, `--verify-editor`, `--verify-overlay`, `--verify-record` (video and audio); create a PR from `feat/screen-recording`; attach screenshots and the verification table. No deploy.
 **Rollback plan**: `git revert` the merge commit, rebuild `dist/kSana.app`; recordings already on disk stay. If recording regresses screenshots, revert the recording commits and keep the screenshot baseline.
+
+
+## Acceptance
+
+| AC | Status | Evidence / boundary |
+|---|---|---|
+| AC1 全屏 | ✅ | 3840×2160，1.97–1.99 秒；实机 HUD 点击停止，单文件；菜单/HUD 正常 |
+| AC2 区域 / Esc | ✅ | 800×600 pt → 1600×1200；实机拖拽 826×654 pt → 1652×1308；Esc 无文件 |
+| AC3 系统声音 | ✅ | `--record-audio` 有音轨，关闭时无音轨；只验证轨存在，未做内容/听感 |
+| AC4 权限 / macOS 14 | ⚠️ | 代码映射 TCC 拒绝、macOS 14 禁用入口并提示；当前机器已授权且为 macOS 27，未实机撤销 TCC 或运行 14 |
+| AC5 停止/保存 | ✅ | HUD“正在保存”、按钮禁用；实机点击只产生一个文件；重复停止由 session/native stop 幂等保护 |
+| AC6 HUD 不进入录像 | ✅ | 品红面板 + `apps/windows` 断言；连续 3 次全屏、3 次区域、2 次音频验证；HUD 另设 `NSWindowSharingNone` |
+| AC7 退出/显示器断开 | ⚠️ | 录制中 SIGTERM 完成收尾并保存 1 秒文件；显示器断开未实机触发 |
+| AC8 截图回归 | ✅ | `--smoke-test`、`--verify-window`、`--verify-editor`、`--verify-overlay` 全部通过 |
+
+**验收边界**: AC4 和 AC7 的未实测部分需要在验收说明中明确，不应宣称已覆盖。PR: https://github.com/Lpmvb/kSana/pull/1
+
+## Retro
+
+- 有效的做法：先用 `/tmp` spike 证明 `SCRecordingOutput` 能处理编码/音轨/区域，再写 Go 桥接；无头 HUD/浮层测试抓到了 HUD 子元素被放在 Row 外、区域截图空白和设置页溢出；真实合成点击/拖拽验证了面板按钮和浮层到原生录制的衔接。
+- 失败与修正：验证初次出现 `apps=0 windows=0` 且品红面板进入录像，但旧阈值 `G<40` 把实际 `{255,64,255}` 当成背景，造成假通过。修复是 `SCShareableContent` 最多 5 次重查、在 `MSRecordingInfo` 暴露 `self_apps/self_windows` 并在验证中断言至少一个 >0，同时把品红判定改为 `R/B>200 && G<160`。教训是“验证器本身也要有正例/反例”，不能只看脚本退出码。
+- 环境限制：沙箱阻止把 `~/Pictures/kSana` 的临时文件重命名，因此增加仅用于验证的 `--record-output`，把输出放到工作区；生产路径仍使用设置目录。这个限制也提醒了保存失败时保留 `.part.mp4` 的行为需要真实用户可发现。
+- 后续：补 macOS 14/TCC 撤销、物理显示器断开、多屏/混合缩放、物理鼠标/VoiceOver、音轨内容和 1 分钟以上录制的 Instruments 数据；若产品继续演进，再评估窗口录制和剪辑。

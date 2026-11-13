@@ -86,6 +86,7 @@
 - 系统声音：`--verify-record --record-audio` 输出 3840×2160、2.03–2.06 秒，`audio=true`；关闭时同一路径 `audio=false`，无音轨。
 - 实机 HUD 点击：`--record` 启动，倒计时后真实录制；用合成鼠标事件点击 HUD“停止”，日志从 `RECORDING START: 3840x2160` 到 `RECORDING SAVED` 恰好 2 秒，文件 4.4 MB，证明面板按钮可点击且只生成一个文件。
 - 实机区域流程：`--record-region` 显示冻结浮层；合成拖拽 `(200,200)→(1000,800)` 后浮层关闭并开始录制，选区 826×654 点输出 1652×1308，4 秒保存 806 KB。
+- 实机 Esc 取消：`--record-region` 显示浮层后合成 Esc，浮层关闭，日志没有 `RECORDING START`，输出路径不存在。
 - 退出收尾：录制中发送 SIGTERM，`OnBeforeQuit` 先停止并等待系统写完，日志 `RECORDING SAVED ON QUIT: duration=1s size=2035290`，文件可回读；进程退出前不重命名未完成文件。
 - 完整 HUD 流程的自动停止：`--record --record-seconds 12 --record-output artifacts/perf-recording.mp4`，3 秒倒计时后录制 12 秒，`RECORDING SAVED: duration=12s size=23352686 dims=3840x2160`。
 
