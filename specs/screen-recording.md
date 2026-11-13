@@ -87,7 +87,7 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
 **Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“不含麦克风”。
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68、圆角 28（直接复用框选提示的 `.Radius(28)` 和 `hintMaterial`；mock 的 248×64/圆角 16 是早期紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景，再用主题文字和默认按钮；深色 mock 仅保留为对比稿。以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
+**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×52、圆角 28（高度、圆角、`hintMaterial`、内边距和按钮都复用框选提示；宽度按 HUD 内容收紧到 280，不照搬底部提示的 620 宽；mock 的 248×64/圆角 16 是早期紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景，再用主题文字和默认按钮；深色 mock 仅保留为对比稿。以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
 
 ### Technical
 **Data shape**:

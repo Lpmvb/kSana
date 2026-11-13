@@ -79,7 +79,7 @@
 - `go test ./...`、`go test -race ./...`、`go vet ./...`。
 - 状态机：倒计时取消、开始阶段请求停止、保存中忽略重复停止、失败状态关闭、音频设置需要保存、旧 `settings.json` 缺省音轨为关闭；无头 HUD 的倒计时、计时、保存、失败状态与按钮。
 - 区域框选：录制模式隐藏标注工具栏；拖动返回选区和像素尺寸；`⌘A`/Enter 录制全屏；Esc 取消；生成 `artifacts/recording-selection.png` 检查遮罩、尺寸胶囊和“录制全屏/取消”布局。
-- 无头 HUD 生成 `artifacts/recording-hud.png`：280×68 玻璃圆角 28（复用截图提示的 `hintMaterial`）、红点、`00:13`、红字停止按钮；倒计时/保存/失败文字和按钮均在窗口内。该图由 `ui.Tester` 生成；实现态图已复制到 `specs/screen-recording/impl-hud-*.png`，另有系统窗口实拍 `impl-hud-recording-real.png` 和设置页实拍 `impl-settings.png`。
+- 无头 HUD 生成 `artifacts/recording-hud.png`：280×52 玻璃圆角 28（复用截图提示的 `hintMaterial`）、红点、`00:13`、红字停止按钮；倒计时/保存/失败文字和按钮均在窗口内。该图由 `ui.Tester` 生成；实现态图已复制到 `specs/screen-recording/impl-hud-*.png`，另有系统窗口实拍 `impl-hud-recording-real.png` 和设置页实拍 `impl-settings.png`。
 - 原生全屏：`--verify-record` 输出 3840×2160、1.97–1.99 秒、1.9–6.3 MB、无音轨；`kSana recording filter: apps=1 windows=1`，品红验证面板中心像素为背景色，不是品红。
 - 过滤竞态与修复：最初两次验证出现 `apps=0 windows=0`，品红面板实际进入录像（读到 `{255,64,255}`），但旧的 `G<40` 阈值没有识别。改为在 `ms_record_start` 内最多 5 次、每次间隔 100 ms 重新查询 `SCShareableContent`，让刚显示的 HUD/验证面板进入快照；验证阈值改为 `R>200 && B>200 && G<160`。修复后连续 3 次全屏、3 次区域和 2 次带声音录制均为 `apps=1 windows=1`，面板中心为背景色。
 - 原生区域：`--verify-record-region` 的 800×600 点选区输出 1600×1200、1.98–1.99 秒、0.1–0.5 MB；品红面板位于 `(400,320)` 的视频像素为背景色。

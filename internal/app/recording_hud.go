@@ -16,7 +16,7 @@ import (
 
 const (
 	recordingHUDWidth  = 280
-	recordingHUDHeight = 68
+	recordingHUDHeight = 52
 	// Same radius as the screenshot hint panel in overlay.go.
 	recordingHUDRadius = 28
 )
@@ -167,7 +167,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 					if message == "" {
 						message = "请重试"
 					}
-					ui.Text(c, message).FontSize(11).TextColor(t.Danger).MaxLines(2).Ellipsis("…").Tooltip(message)
+					ui.Text(c, message).FontSize(11).TextColor(t.Danger).MaxLines(1).Ellipsis("…").Tooltip(message)
 				})
 				if ui.Button(c, "关闭").Radius(16).Height(32).Clicked() && h.onClose != nil {
 					h.onClose()
