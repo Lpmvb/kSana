@@ -16,4 +16,5 @@ func (g *Gate) Begin() (uint64, bool) {
 	return g.generation, true
 }
 func (g *Gate) Accept(token uint64) bool { return g.active && token == g.generation }
+func (g *Gate) Active() bool             { return g.active }
 func (g *Gate) Cancel()                  { g.active = false; g.generation++ }

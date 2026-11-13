@@ -134,27 +134,27 @@ func TestShortcutRecorderKeyboardActivation(t *testing.T) {
 func TestSettingsFormAndValidation(t *testing.T) {
 	cfg := settings{Shortcut: "CmdOrCtrl+Shift+2", Directory: "/Users/test/Pictures/kSana"}
 	a := &App{config: cfg, shortcut: cfg.Shortcut, directory: cfg.Directory}
-	tt := ui.NewTester(a.panelView, 520, 448)
+	tt := ui.NewTester(a.panelView, 520, 488)
 	if a.settingsDirty() {
 		t.Fatal("unchanged settings are dirty")
 	}
 	save, saveOK := tt.Find("保存")
 	quit, quitOK := tt.Find("退出")
-	if !saveOK || !quitOK || save.Y != quit.Y || quit.X < 300 || save.Y+save.H > 424 {
+	if !saveOK || !quitOK || save.Y != quit.Y || quit.X < 300 || save.Y+save.H > 464 {
 		t.Fatalf("settings actions do not fit together at the right: save=%+v quit=%+v", save, quit)
 	}
-	for _, label := range []string{"保存目录", "选择文件夹…", "保存"} {
+	for _, label := range []string{"保存目录", "选择文件夹…", "录制系统声音", "保存"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("missing %s", label)
 		}
 	}
-	for _, status := range []string{"", "屏幕录制权限已允许", "设置已保存", "保存位置已更改，点击保存生效。"} {
+	for _, status := range []string{"", "屏幕录制权限已允许", "设置已保存", "保存位置已更改，点击保存生效。", "请在系统设置 → 隐私与安全性 → 屏幕与系统音频录制中允许 kSana；系统要求时退出并重新打开应用"} {
 		a.status = status
 		tt.Frame()
 		before, _ := tt.Find("保存")
 		tt.Scroll(260, 224, 0, 1000)
 		after, _ := tt.Find("保存")
-		if before.Y != after.Y || after.Y+after.H > 426 {
+		if before.Y != after.Y || after.Y+after.H > 466 {
 			t.Fatalf("normal status causes settings overflow: %q before=%+v after=%+v", status, before, after)
 		}
 	}

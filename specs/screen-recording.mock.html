@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kSana 录屏 · 设计稿</title>
+<style>
+  :root {
+    --bg: #0e1117;
+    --surface: #1b1f29;
+    --surface-2: #232936;
+    --line: rgba(255, 255, 255, .14);
+    --text: #f5f6f8;
+    --muted: #b9c0ce;
+    --red: #ff404d;
+    --green: #35c58a;
+    --blue: #2d77ed;
+    --radius: 16px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #06080c; color: var(--text); font-family: var(--font); }
+  body { padding: 28px; }
+  .frame { max-width: 1180px; margin: 0 auto; }
+  .kicker { color: #8f98a8; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+  h1 { font-size: 24px; margin: 8px 0 4px; font-weight: 650; letter-spacing: -.02em; }
+  .lede { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .states { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .states button {
+    appearance: none; border: 1px solid var(--line); background: #171b24; color: var(--muted);
+    padding: 8px 12px; border-radius: 999px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .states button[aria-pressed="true"] { background: #eef1f6; border-color: #eef1f6; color: #12151b; }
+  .desktop {
+    position: relative; overflow: hidden; border-radius: 22px; border: 1px solid var(--line);
+    background:
+      radial-gradient(120% 100% at 78% 16%, rgba(52, 78, 135, .55), transparent 52%),
+      radial-gradient(90% 80% at 10% 88%, rgba(136, 60, 96, .35), transparent 56%),
+      linear-gradient(145deg, #111722, #0a0d13 58%, #141a25);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .45);
+    aspect-ratio: 16 / 10;
+    min-height: 520px;
+  }
+  .menubar {
+    height: 28px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; color: rgba(255,255,255,.78); font-size: 11px; background: rgba(8, 10, 14, .36);
+    border-bottom: 1px solid rgba(255,255,255,.06); backdrop-filter: blur(18px);
+  }
+  .menubar .right { display: flex; gap: 14px; align-items: center; }
+  .fake-window {
+    position: absolute; left: 7%; top: 13%; width: 58%; height: 72%;
+    border-radius: 14px; background: #f6f7fa; color: #1c2230; overflow: hidden;
+    box-shadow: 0 26px 60px rgba(0,0,0,.42); border: 1px solid rgba(0,0,0,.18);
+  }
+  .fake-titlebar { height: 34px; background: #e9ebf1; display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+  .light { width: 10px; height: 10px; border-radius: 50%; background: #c9ccd5; }
+  .fake-body { padding: 18px 20px; font-size: 12px; }
+  .fake-body h2 { font-size: 15px; margin: 0 0 10px; }
+  .row { height: 10px; border-radius: 6px; background: #dfe3eb; margin: 8px 0; }
+  .row.w70 { width: 70%; } .row.w45 { width: 45%; } .row.w85 { width: 85%; }
+  .row.blue { background: #cbdcff; }
+  .chip { display: inline-block; margin-top: 14px; padding: 5px 9px; border-radius: 6px; background: #e4eaf7; color: #37527f; font-size: 10px; }
+  .fake-side {
+    position: absolute; right: 7%; top: 18%; width: 24%; height: 58%;
+    border-radius: 14px; background: #171c26; border: 1px solid rgba(255,255,255,.1);
+    padding: 14px; box-shadow: 0 24px 50px rgba(0,0,0,.4);
+  }
+  .fake-side .row { background: #2a3140; }
+  .fake-side .row.a { background: #3a4a69; }
+  .pill-label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+
+  /* HUD */
+  .hud {
+    position: absolute; top: 16px; right: 16px; width: 248px; min-height: 64px;
+    border-radius: 16px; background: rgba(24, 28, 37, .94); border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 18px 46px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.07);
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; backdrop-filter: blur(22px);
+    z-index: 4;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(255,64,77,.14); flex: none; }
+  .dot.pulse { animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+  .hud-main { flex: 1; min-width: 0; }
+  .hud-time { font-size: 17px; font-weight: 650; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+  .hud-sub { color: var(--muted); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud .stop {
+    appearance: none; border: 0; border-radius: 10px; background: var(--red); color: white;
+    font: inherit; font-size: 12px; font-weight: 600; padding: 8px 12px; cursor: pointer; flex: none;
+  }
+  .hud .stop.ghost { background: rgba(255,255,255,.1); color: var(--text); }
+  .hud .stop:disabled { opacity: .55; cursor: default; }
+  .hud.countdown { width: 232px; }
+  .hud.countdown .big { font-size: 26px; font-weight: 700; line-height: 1; width: 28px; text-align: center; }
+  .hud.error { border-color: rgba(255,64,77,.45); }
+  .hud.error .dot { background: var(--red); box-shadow: none; }
+  .hud.error .hud-time { font-size: 13px; }
+
+  /* selection */
+  .dim { position: absolute; inset: 28px 0 0; background: rgba(0,0,0,.52); z-index: 2; }
+  .selection {
+    position: absolute; z-index: 3; border: 2px solid #fff; border-radius: 3px;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 0 0 9999px rgba(0,0,0,0);
+    background: transparent;
+  }
+  .selection .size {
+    position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+    background: rgba(24, 28, 37, .94); border: 1px solid rgba(255,255,255,.16);
+    color: var(--text); border-radius: 999px; padding: 5px 10px; font-size: 11px; white-space: nowrap;
+  }
+  .hint {
+    position: absolute; z-index: 4; left: 50%; bottom: 24px; transform: translateX(-50%);
+    width: min(620px, calc(100% - 40px)); border-radius: 28px; padding: 10px 16px;
+    background: rgba(24, 28, 37, .94); border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 18px 46px rgba(0,0,0,.45); display: flex; align-items: center; gap: 12px;
+    backdrop-filter: blur(22px);
+  }
+  .hint-text { flex: 1; min-width: 0; }
+  .hint-title { font-size: 13px; font-weight: 600; }
+  .hint-detail { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .hint button {
+    appearance: none; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.08);
+    color: var(--text); border-radius: 16px; padding: 7px 12px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .hint button.primary { background: #eef1f6; color: #12151b; border-color: #eef1f6; }
+  .caption { color: #8f98a8; font-size: 12px; margin-top: 14px; line-height: 1.6; }
+  .caption code { color: #d8deea; background: rgba(255,255,255,.06); padding: 2px 5px; border-radius: 5px; }
+  .state { display: none; }
+  .state.active { display: block; }
+  .note {
+    margin-top: 16px; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+    color: var(--muted); font-size: 12px; line-height: 1.65; background: rgba(255,255,255,.03);
+  }
+  .note b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="kicker">kSana · screen recording</div>
+  <h1>录屏控制条与框选态</h1>
+  <p class="lede">状态切换仅用于设计评审；实际实现由 MyGo 原生 UI 绘制，颜色和尺寸以本稿为准。</p>
+
+  <div class="states" role="group" aria-label="状态">
+    <button data-state="countdown" aria-pressed="true">全屏倒计时</button>
+    <button data-state="recording" aria-pressed="false">录制中</button>
+    <button data-state="saving" aria-pressed="false">正在保存</button>
+    <button data-state="failed" aria-pressed="false">保存失败</button>
+    <button data-state="selecting" aria-pressed="false">框选区域</button>
+  </div>
+
+  <div class="desktop" id="desktop">
+    <div class="menubar">
+      <span>kSana</span>
+      <span class="right"><span>􀊫</span><span>􀥊</span><span>9:41</span></span>
+    </div>
+    <div class="fake-window">
+      <div class="fake-titlebar"><span class="light"></span><span class="light"></span><span class="light"></span></div>
+      <div class="fake-body">
+        <h2>项目 · kSana</h2>
+        <div class="row w70"></div><div class="row w85"></div><div class="row w45"></div>
+        <div class="row blue w70"></div><div class="row w85"></div><div class="row w45"></div>
+        <span class="chip">正在录制的窗口不会遮住控制条</span>
+      </div>
+    </div>
+    <div class="fake-side">
+      <div class="pill-label"><span class="dot" style="width:7px;height:7px;box-shadow:none"></span> 会话</div>
+      <div class="row a" style="margin-top:14px"></div><div class="row w70"></div><div class="row w85"></div><div class="row w45"></div>
+    </div>
+
+    <!-- countdown -->
+    <div class="state active" id="state-countdown">
+      <div class="hud countdown">
+        <div class="big">3</div>
+        <div class="hud-main">
+          <div class="hud-time" style="white-space:nowrap">秒后开始录屏</div>
+          <div class="hud-sub">切换到要演示的内容</div>
+        </div>
+        <button class="stop ghost">取消</button>
+      </div>
+    </div>
+
+    <!-- recording -->
+    <div class="state" id="state-recording">
+      <div class="hud">
+        <span class="dot pulse"></span>
+        <div class="hud-main">
+          <div class="hud-time">00:12</div>
+          <div class="hud-sub">正在录制 · 点击停止并保存</div>
+        </div>
+        <button class="stop">停止</button>
+      </div>
+    </div>
+
+    <!-- saving -->
+    <div class="state" id="state-saving">
+      <div class="hud">
+        <span class="dot" style="background:#8f98a8;box-shadow:none"></span>
+        <div class="hud-main">
+          <div class="hud-time" style="font-size:13px">正在保存…</div>
+          <div class="hud-sub">正在完成 MP4 写入</div>
+        </div>
+        <button class="stop" disabled>停止</button>
+      </div>
+    </div>
+
+    <!-- failed -->
+    <div class="state" id="state-failed">
+      <div class="hud error">
+        <span class="dot"></span>
+        <div class="hud-main">
+          <div class="hud-time">录屏未保存</div>
+          <div class="hud-sub" style="white-space:normal">无法写入保存目录，请检查磁盘空间或权限</div>
+        </div>
+        <button class="stop ghost">关闭</button>
+      </div>
+    </div>
+
+    <!-- selecting -->
+    <div class="state" id="state-selecting">
+      <div class="dim"></div>
+      <div class="selection" style="left: 22%; top: 24%; width: 44%; height: 48%;">
+        <span class="size">1760 × 1080 px</span>
+      </div>
+      <div class="hint">
+        <div class="hint-text">
+          <div class="hint-title">拖动选择录制区域</div>
+          <div class="hint-detail">松开鼠标开始录制 · Esc 取消 · 只录制选区内画面</div>
+        </div>
+        <button>录制全屏</button>
+        <button class="primary">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>实现备注</b>：控制条固定在被录显示器右上角 16 pt，宽 248 pt，深色不透明底 + 圆角 16；
+    计时从第一帧开始，停止后先显示“正在保存”，完成后再关闭。控制条和 kSana 的其他窗口由
+    SCContentFilter 的本进程排除规则移出录像。框选态复用现有冻结画面浮层，隐藏标注工具栏，
+    只保留选区、尺寸胶囊和底部提示。
+  </div>
+  <p class="caption">设计稿版本 2026-11-13 · 状态：<code>countdown</code> <code>recording</code> <code>saving</code> <code>failed</code> <code>selecting</code></p>
+</div>
+<script>
+  const buttons = [...document.querySelectorAll('.states button')];
+  const states = [...document.querySelectorAll('.state')];
+  const select = (button) => {
+    for (const b of buttons) b.setAttribute('aria-pressed', String(b === button));
+    for (const s of states) s.classList.toggle('active', s.id === 'state-' + button.dataset.state);
+  };
+  for (const button of buttons) button.addEventListener('click', () => select(button));
+  const initial = buttons.find((b) => b.dataset.state === location.hash.slice(1));
+  if (initial) select(initial);
+</script>
+</body>
+</html>
