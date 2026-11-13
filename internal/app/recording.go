@@ -624,6 +624,13 @@ func (a *App) stopRecordingNow() {
 		}
 	} else {
 		log.Print("RECORDING STOP ON QUIT FAILED: ", err)
+		if a.keepPartialRecording(session) {
+			if renameErr := os.Rename(session.tempPath, session.finalPath); renameErr == nil {
+				log.Printf("RECORDING SAVED PARTIAL ON QUIT: duration=%s size=%d", info.Duration.Round(time.Millisecond), info.FileSize)
+			} else {
+				log.Print("RECORDING SAVE PARTIAL ON QUIT FAILED: ", renameErr)
+			}
+		}
 	}
 	session.hud.close()
 	a.recording = nil
