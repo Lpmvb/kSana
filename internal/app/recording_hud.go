@@ -18,6 +18,7 @@ import (
 const (
 	recordingHUDWidth  = 280
 	recordingHUDHeight = 68
+	recordingHUDRadius = recordingHUDHeight / 2
 )
 
 // recordingHUD is the small floating control shown while a recording is
@@ -52,7 +53,7 @@ func newRecordingHUD(display mygo.Display, onStop, onClose func()) *recordingHUD
 	}
 	h.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: "kSana 录屏", X: x, Y: y, Width: recordingHUDWidth, Height: recordingHUDHeight,
-		Hidden: true, Panel: true, Frameless: true, Transparent: true, AlwaysOnTop: true, CornerRadius: 16,
+		Hidden: true, Panel: true, Frameless: true, Transparent: true, AlwaysOnTop: true, CornerRadius: recordingHUDRadius,
 		DisableResize: true, DisableMove: true, DisableMinimize: true, DisableMaximize: true,
 		DisableClose: true, DisableFullScreen: true, DisableShadow: true, Content: ui.View(h.view),
 	})
@@ -93,7 +94,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 		c.After(time.Second)
 	}
 	t := c.Theme()
-	root := ui.Box(c).Width(recordingHUDWidth).Height(recordingHUDHeight).Radius(16).Clip()
+	root := ui.Box(c).Width(recordingHUDWidth).Height(recordingHUDHeight).Radius(recordingHUDRadius).Clip()
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		if h.backdrop == nil {
 			return
@@ -103,7 +104,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 	})
 	root.Children(func() {
 		row := ui.Row(c).Width(recordingHUDWidth).Height(recordingHUDHeight).Padding(11, 14).Gap(12).
-			AlignItems(ui.Center).Border(1, glassBorder(c)).Radius(16).Label("录屏控制条")
+			AlignItems(ui.Center).Border(1, glassBorder(c)).Radius(recordingHUDRadius).Label("录屏控制条")
 		if h.backdrop != nil {
 			row = row.Material(glass.Glass{Style: glass.Regular})
 		} else {
