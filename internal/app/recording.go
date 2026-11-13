@@ -220,13 +220,13 @@ func (a *App) startRecordingSession(target capture.RecordingTarget, display mygo
 		session.countdownEnd = time.Now().Add(countdown)
 	}
 	a.recording = session
+	if a.panel != nil {
+		a.panel.Hide()
+	}
 	session.hud = newRecordingHUD(display, a.stopRecording, a.dismissRecording)
 	session.hud.phase = session.phase
 	session.hud.countdownEnd = session.countdownEnd
 	session.hud.show()
-	if a.panel != nil {
-		a.panel.Hide()
-	}
 	a.syncApplicationMenu()
 	a.setRecordingTooltip()
 	if countdown > 0 {

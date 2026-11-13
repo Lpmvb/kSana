@@ -84,22 +84,21 @@
 - 过滤竞态与修复：最初两次验证出现 `apps=0 windows=0`，品红面板实际进入录像（读到 `{255,64,255}`），但旧的 `G<40` 阈值没有识别。改为在 `ms_record_start` 内最多 5 次、每次间隔 100 ms 重新查询 `SCShareableContent`，让刚显示的 HUD/验证面板进入快照；验证阈值改为 `R>200 && B>200 && G<160`。修复后连续 3 次全屏、3 次区域和 2 次带声音录制均为 `apps=1 windows=1`，面板中心为背景色。
 - 原生区域：`--verify-record-region` 的 800×600 点选区输出 1600×1200、1.98–1.99 秒、0.1–0.5 MB；品红面板位于 `(400,320)` 的视频像素为背景色。
 - 系统声音：`--verify-record --record-audio` 输出 3840×2160、2.03–2.06 秒，`audio=true`；关闭时同一路径 `audio=false`，无音轨。
-- 实机 HUD 点击：`--record` 启动，倒计时后真实录制；用合成鼠标事件点击 HUD“停止”，日志从 `RECORDING START: 3840x2160` 到 `RECORDING SAVED` 恰好 2 秒，证明面板按钮可点击且只生成一个文件。改用 `VibrancyGlass` 后复测同样通过（2 秒、2.3 MB）。
+- 实机 HUD 点击：`--record` 启动，倒计时后真实录制；用合成鼠标事件点击 HUD“停止”，日志从 `RECORDING START: 3840x2160` 到 `RECORDING SAVED` 1–2 秒，证明面板按钮可点击且只生成一个文件。HUD 背景在显示前用一次 4K 截图采样，随后启动录制；含背景采样的点击测试峰值 RSS 215 MiB。
 - 设置页回归：`ui.Tester` 在 488 pt 内容高度下加入长权限状态（两行）后，保存/退出按钮仍不被推移，滚动不改位置；实际 520 pt 窗口截图无滚动条；音频开关左对齐在目录按钮下方。
 - 实机区域流程：`--record-region` 显示冻结浮层；合成拖拽 `(200,200)→(1000,800)` 后浮层关闭并开始录制，选区 826×654 点输出 1652×1308，4 秒保存 806 KB。
 - 实机 Esc 取消：`--record-region` 显示浮层后合成 Esc，浮层关闭，日志没有 `RECORDING START`，输出路径不存在。
 - 退出收尾：录制中发送 SIGTERM，`OnBeforeQuit` 先停止并等待系统写完，日志 `RECORDING SAVED ON QUIT: duration=1s size=2035290`，文件可回读；进程退出前不重命名未完成文件。
-- 完整 HUD 流程的自动停止：`--record --record-seconds 12 --record-output artifacts/perf-recording.mp4`，3 秒倒计时后录制 12 秒，`RECORDING SAVED: duration=12s size=23352686 dims=3840x2160`。
+- 完整 HUD 流程的自动停止：`--record --record-seconds 12 --record-output artifacts/perf-recording-final.mp4`，3 秒倒计时后录制 12 秒，`RECORDING SAVED: duration=12s size=124814 dims=3840x2160`，ffprobe 11.3 秒/51 帧；屏幕内容基本静止，文件较小。峰值 RSS 215 MiB，应用进程 CPU 168 ms。
 
 ### 性能实测
 
 | 场景 | 时长 | 文件 | 应用进程 CPU（user+sys） | 最大 RSS |
 |---|---:|---:|---:|---:|
-| 全屏 4K，无声音 | 12 秒 | 23,352,686 B（约 22.3 MiB，约 1.9 MB/s） | 138 ms + 48 ms | 121,585,664 B（约 116 MiB） |
-| 全屏 4K，无声音 | 5 秒 | 15,418,556 B（约 14.7 MiB） | 未单独采样 | 未单独采样 |
-| 区域 1652×1308 | 4 秒 | 806 KB | 91 ms + 28 ms | 257,409,024 B（约 245 MiB） |
+| 全屏 4K，无声音，静态桌面 | 12 秒 | 124,814 B（11.3 秒 / 51 帧） | 110 ms + 58 ms | 225,820,672 B（约 215 MiB） |
+| 区域 1600×1200，鼠标在区内移动 | 3 秒 | 10,010 B（3.35 秒 / 98 帧） | 45 ms + 19 ms | 293,699,584 B（约 280 MiB） |
 
-CPU/RSS 来自应用进程内的 `getrusage(RUSAGE_SELF)`，不包含 ScreenCaptureKit 系统编码进程；单次样本，不能当作 P95 或稳定均值。文件大小随画面内容变化很大，不能由单条视频推算码率上限。区域样本 RSS 较高可能与冷启动/Go 堆状态有关，未做多轮归因。
+CPU/RSS 来自应用进程内的 `getrusage(RUSAGE_SELF)`，不包含 ScreenCaptureKit 系统编码进程；单次样本，不能当作 P95 或稳定均值。文件大小随画面内容变化很大，不能由单条视频推算码率上限。以上样本均包含 HUD 显示前的一次 4K 背景采样；峰值 RSS 比无背景采样时（约 116 MiB）高。静态画面文件明显更小，因为 ScreenCaptureKit 主要按内容变化送帧。
 
 ### 验证边界
 
@@ -108,5 +107,6 @@ CPU/RSS 来自应用进程内的 `getrusage(RUSAGE_SELF)`，不包含 ScreenCapt
 - 未验证录制中物理断开显示器；`OnDisplaysChanged` 会请求停止并保留可回读部分，但没有实机触发记录。
 - 音轨只验证“存在/不存在”，未用波形或听感确认系统声音内容、延迟或音量。
 - 区域拖动和 HUD 点击由合成 `CGEvent` 完成，未覆盖物理鼠标、VoiceOver 或系统“减少透明度”下的 HUD 外观。
+- 静态区域限制：3 秒纯静态区域实测只有 3 帧/0.7 秒；鼠标在选区内移动后为 98 帧/3.35 秒，说明 ScreenCaptureKit 主要按内容变化送帧。静态画面可能出现文件时长短于墙钟时间，尚未做补帧/重定时。
 - 生产 HUD 设置了 `NSWindowSharingNone`，`screencapture` 不会截到它；实际窗口外观通过一次临时关闭共享保护的构建实拍（`specs/screen-recording/impl-hud-recording-real.png`）核对，随后恢复保护并重新构建。点击行为另行验证。
 - 没有多显示器、混合缩放、全屏 Space、Intel Mac 或长时间（>1 分钟）录制的数据；没有 Instruments 帧时间/能耗曲线。

@@ -42,7 +42,7 @@ Current state:
 - 截图入口在 `internal/app/app.go`（`beginCapture`/`showOverlays`/`stop`）、`overlay.go`（冻结画面、框选、窗口模式、底部提示）、`menus.go`（应用菜单）和设置页 `settings.go`。
 - 保存目录、旧目录迁移、`settings.json` 兼容逻辑已存在；`savePNG` 使用纳秒时间戳 + `O_EXCL` 避免覆盖。
 - 菜单栏 `mygo.Tray` 支持动态菜单和 tooltip；`mygo.NewNotification` 可在打包应用里发通知；`mygo.Shell.ShowItemInFolder` 可定位文件。
-- HUD 可用 MyGo 原生 `ui` 窗口：`Panel` 浮于全屏应用之上、`VibrancyGlass` + `CornerRadius` 做圆角、`ui.Context.Now/After` 驱动计时；已有编辑器/浮层的 headless `ui.Tester` 测试模式。
+- HUD 可用 MyGo 原生 `ui` 窗口：`Panel` 浮于全屏应用之上、`Transparent` + `CornerRadius` 做圆角、`glass.Glass` 采样一次性桌面背景、`ui.Context.Now/After` 驱动计时；已有编辑器/浮层的 headless `ui.Tester` 测试模式。
 - 屏幕录制权限已由应用持有（`dist/kSana.app/Contents/MacOS/kSana --smoke-test` 实测 3840×2160，耗时约 1.0 s）。
 
 Feasibility spike（2026-11-13，/tmp/ksana-rec-spike，未入库）:
@@ -53,8 +53,10 @@ Feasibility spike（2026-11-13，/tmp/ksana-rec-spike，未入库）:
 
 Resolved / remaining:
 - kSana 是 LSUIElement，但打包运行时出现在 `SCShareableContent.applications`（日志 `apps=1 windows=1`）；同时实现按本进程窗口排除作为回退。`--verify-record` 的品红面板不设 `NSWindowSharingNone`，像素校验证明应用/窗口过滤生效。
-- 4K 30 fps 实测：12 秒 23.3 MB，应用进程 CPU 186 ms，最大 RSS 116 MiB；单次样本，未做 5 次分位数，也不包含系统编码进程。
+- 4K 30 fps 实测：12 秒静态桌面得到 11.3 秒/51 帧、125 KB，应用进程 CPU 168 ms，最大 RSS 215 MiB（含一次 HUD 背景采样）；单次样本，未做 5 次分位数，也不包含系统编码进程。
 - macOS 15/26 与 27 的差异未实测；只在当前 27 验证，文档写明边界。
+- 静态区域限制：3 秒纯静态区域只得到 3 帧/0.7 秒；鼠标在区内移动后为 98 帧/3.35 秒。ScreenCaptureKit 主要按内容变化送帧，当前未做补帧或重定时。
+- HUD 玻璃背景是显示前的一次 4K 快照，不随动态桌面刷新；采样使启动多约 0.7 秒，峰值 RSS 约 215 MiB。
 
 ## Design
 
@@ -85,7 +87,7 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
 **Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“不含麦克风”。
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与设置/框选提示一致的 `VibrancyGlass` 材质和主题文字，深色 mock 仅保留为对比稿；以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
+**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景，再用主题文字和默认按钮；深色 mock 仅保留为对比稿。以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
 
 ### Technical
 **Data shape**:
@@ -150,7 +152,7 @@ Critique（2026-11-13，fresh-model review）:
 - 2026-11-13 录屏用 `SCRecordingOutput`，macOS 15+；截图仍支持 14（agent decision，spike 证据）。
 - 2026-11-13 系统声音默认关闭，设置页开关（agent decision，隐私保守）。
 - 2026-11-13 HUD 固定右上角、不抢焦点；停止后才写最终文件名（agent decision，沿用截图保存习惯）。
-- 2026-11-13 反馈后统一风格：HUD 改用与设置页/框选提示一致的 `VibrancyGlass`、主题文字和默认按钮样式（红点/红字表示录制与停止），不再使用深色自绘底；设置页高度从 480 调到 520，音频开关移到目录卡片内左对齐，长权限状态不再触发滚动条。
+- 2026-11-13 反馈后统一风格：HUD 改用与框选提示一致的 `glass.Glass` + 一次性桌面背景、主题文字和默认按钮样式（红点/红字表示录制与停止），不再使用深色自绘底；背景快照在 HUD 显示前同步采集，kSana 窗口被排除，不随动态桌面刷新。设置页高度从 480 调到 520，音频开关移到目录卡片内左对齐，长权限状态不再触发滚动条。
 
 ## Plan
 | Slice | Covers | Change locations | Check | Model | Group | Status |
@@ -169,12 +171,12 @@ Critique（2026-11-13，fresh-model review）:
 | Full recording | `--verify-record --smoke-output artifacts/native-recording-full.mp4` | 3840×2160, 1.97–1.99 s, no audio, kSana panel excluded (`apps=1 windows=1`); 3× stress pass |
 | Region | `--verify-record-region --smoke-output artifacts/native-recording-region.mp4` | 800×600 pt → 1600×1200, 1.98–1.99 s, panel excluded; 3× stress pass |
 | Audio | `--verify-record --record-audio --smoke-output artifacts/native-recording-audio.mp4` | 3840×2160, 2.03–2.06 s, audio=true; off has no track |
-| Real HUD click | `--record` + synthetic click on HUD stop | 2 s, 4.4 MB, one file |
+| Real HUD click | `--record` + synthetic click on HUD stop | 1–2 s, one file; 215 MiB peak with backdrop sample |
 | Real region drag | `--record-region` + synthetic drag | 826×654 pt → 1652×1308, 4 s, 806 KB |
 | Esc cancel | `--record-region` + synthetic Esc | overlay closed, no `RECORDING START`, no file |
 | Quit finalize | SIGTERM during `--record` | 1 s clip, 2.0 MB, no crash |
 | HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | `specs/screen-recording/impl-hud-*.png`, `impl-region-selection.png`; actual `impl-hud-recording-real.png` |
-| 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording.mp4` | 23.3 MB, app CPU 186 ms, max RSS 116 MiB (single sample) |
+| 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording-final.mp4` | 11.3 s / 51 frames, 125 KB, app CPU 168 ms, max RSS 215 MiB (single sample, static desktop) |
 
 Detailed evidence and boundaries: [TESTING.md](../TESTING.md#2026-11-13-录屏).
 
@@ -187,7 +189,7 @@ Detailed evidence and boundaries: [TESTING.md](../TESTING.md#2026-11-13-录屏).
 | AC | Status | Evidence / boundary |
 |---|---|---|
 | AC1 全屏 | ✅ | 3840×2160，1.97–1.99 秒；实机 HUD 点击停止，单文件；菜单/HUD 正常 |
-| AC2 区域 / Esc | ✅ | 800×600 pt → 1600×1200；实机拖拽 826×654 pt → 1652×1308；Esc 无文件 |
+| AC2 区域 / Esc | ✅ | 800×600 pt → 1600×1200；实机拖拽 826×654 pt → 1652×1308；Esc 无文件；纯静态区域可能短于墙钟，见边界 |
 | AC3 系统声音 | ✅ | `--record-audio` 有音轨，关闭时无音轨；只验证轨存在，未做内容/听感 |
 | AC4 权限 / macOS 14 | ⚠️ | 代码映射 TCC 拒绝、macOS 14 禁用入口并提示；当前机器已授权且为 macOS 27，未实机撤销 TCC 或运行 14 |
 | AC5 停止/保存 | ✅ | HUD“正在保存”、按钮禁用；实机点击只产生一个文件；重复停止由 session/native stop 幂等保护 |
