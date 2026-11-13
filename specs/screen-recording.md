@@ -87,7 +87,7 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
 **Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“不含麦克风”。
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68、胶囊圆角 34（mock 的 248×64/圆角 16 是早期紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景，再用主题文字和默认按钮；深色 mock 仅保留为对比稿。以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
+**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68、圆角 28（直接复用框选提示的 `.Radius(28)` 和 `hintMaterial`；mock 的 248×64/圆角 16 是早期紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景，再用主题文字和默认按钮；深色 mock 仅保留为对比稿。以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
 
 ### Technical
 **Data shape**:
@@ -152,7 +152,7 @@ Critique（2026-11-13，fresh-model review）:
 - 2026-11-13 录屏用 `SCRecordingOutput`，macOS 15+；截图仍支持 14（agent decision，spike 证据）。
 - 2026-11-13 系统声音默认关闭，设置页开关（agent decision，隐私保守）。
 - 2026-11-13 HUD 固定右上角、不抢焦点；停止后才写最终文件名（agent decision，沿用截图保存习惯）。
-- 2026-11-13 反馈后统一风格：HUD 改用与框选提示一致的 `glass.Glass` + 一次性桌面背景、主题文字和默认按钮样式（红点/红字表示录制与停止），不再使用深色自绘底；背景快照在 HUD 显示前同步采集，kSana 窗口被排除，不随动态桌面刷新。设置页高度从 480 调到 520，音频开关移到目录卡片内左对齐，长权限状态不再触发滚动条。第二轮反馈把 HUD 圆角从 16 改成高度一半的 34，做成与框选提示一致的胶囊。
+- 2026-11-13 反馈后统一风格：HUD 改用与框选提示一致的 `glass.Glass` + 一次性桌面背景、主题文字和默认按钮样式（红点/红字表示录制与停止），不再使用深色自绘底；背景快照在 HUD 显示前同步采集，kSana 窗口被排除，不随动态桌面刷新。设置页高度从 480 调到 520，音频开关移到目录卡片内左对齐，长权限状态不再触发滚动条。第二轮反馈让 HUD 不再自造圆角和边框：直接复用框选提示的 `.Radius(28)` 与 `hintMaterial`，去掉额外 `.Border`，避免玻璃自带高光和主题边框叠成两层。
 
 ## Plan
 | Slice | Covers | Change locations | Check | Model | Group | Status |

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/capture"
 )
@@ -18,7 +17,8 @@ import (
 const (
 	recordingHUDWidth  = 280
 	recordingHUDHeight = 68
-	recordingHUDRadius = recordingHUDHeight / 2
+	// Same radius as the screenshot hint panel in overlay.go.
+	recordingHUDRadius = 28
 )
 
 // recordingHUD is the small floating control shown while a recording is
@@ -103,12 +103,12 @@ func (h *recordingHUD) view(c *ui.Context) {
 		p.ImageRegion(h.backdrop, ui.Rect{W: float32(w), H: float32(hh)}, r, ui.ImageOptions{})
 	})
 	root.Children(func() {
-		row := ui.Row(c).Width(recordingHUDWidth).Height(recordingHUDHeight).Padding(11, 14).Gap(12).
-			AlignItems(ui.Center).Border(1, glassBorder(c)).Radius(recordingHUDRadius).Label("录屏控制条")
+		row := ui.Row(c).Width(recordingHUDWidth).Height(recordingHUDHeight).Padding(10, 16).Gap(12).
+			AlignItems(ui.Center).Radius(recordingHUDRadius).Label("录屏控制条")
 		if h.backdrop != nil {
-			row = row.Material(glass.Glass{Style: glass.Regular})
+			row = hintMaterial(c, row)
 		} else {
-			row = row.Background(glassSurface(c))
+			row = row.Background(c.Theme().Surface).Border(1, c.Theme().Border)
 		}
 		row.Children(func() {
 			switch h.phase {
@@ -122,7 +122,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 					ui.Text(c, "秒后开始录屏").FontSize(13).Bold().TextColor(t.Text).MaxLines(1)
 					ui.Text(c, "切换到要演示的内容").FontSize(11).TextColor(t.TextMuted).MaxLines(1)
 				})
-				if ui.Button(c, "取消").Radius(14).Height(30).Clicked() && h.onStop != nil {
+				if ui.Button(c, "取消").Radius(16).Height(32).Clicked() && h.onStop != nil {
 					h.onStop()
 				}
 			case recorderStarting:
@@ -136,11 +136,11 @@ func (h *recordingHUD) view(c *ui.Context) {
 					ui.Text(c, detail).FontSize(11).TextColor(t.TextMuted).MaxLines(1)
 				})
 				if h.message == "" {
-					if ui.Button(c, "取消").Radius(14).Height(30).Clicked() && h.onStop != nil {
+					if ui.Button(c, "取消").Radius(16).Height(32).Clicked() && h.onStop != nil {
 						h.onStop()
 					}
 				} else {
-					ui.Button(c, "停止中…").Disabled(true).Radius(14).Height(30)
+					ui.Button(c, "停止中…").Disabled(true).Radius(16).Height(32)
 				}
 			case recorderRecording:
 				ui.Box(c).Width(10).Height(10).Radius(5).Background(t.Danger)
@@ -148,7 +148,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 					ui.Text(c, formatElapsed(now.Sub(h.started))).FontSize(17).Bold().TextColor(t.Text).MaxLines(1)
 					ui.Text(c, "正在录制 · 点击停止并保存").FontSize(11).TextColor(t.TextMuted).MaxLines(1)
 				})
-				if ui.Button(c, "停止").TextColor(t.Danger).Radius(14).Height(30).Tooltip("停止并保存").
+				if ui.Button(c, "停止").TextColor(t.Danger).Radius(16).Height(32).Tooltip("停止并保存").
 					Clicked() && h.onStop != nil {
 					h.onStop()
 				}
@@ -158,7 +158,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 					ui.Text(c, "正在保存…").FontSize(13).Bold().TextColor(t.Text).MaxLines(1)
 					ui.Text(c, "正在完成 MP4 写入").FontSize(11).TextColor(t.TextMuted).MaxLines(1)
 				})
-				ui.Button(c, "停止").Disabled(true).Radius(14).Height(30)
+				ui.Button(c, "停止").Disabled(true).Radius(16).Height(32)
 			case recorderFailed:
 				ui.Box(c).Width(10).Height(10).Radius(5).Background(t.Danger)
 				ui.Column(c).Width(160).Gap(2).Children(func() {
@@ -169,7 +169,7 @@ func (h *recordingHUD) view(c *ui.Context) {
 					}
 					ui.Text(c, message).FontSize(11).TextColor(t.Danger).MaxLines(2).Ellipsis("…").Tooltip(message)
 				})
-				if ui.Button(c, "关闭").Radius(14).Height(30).Clicked() && h.onClose != nil {
+				if ui.Button(c, "关闭").Radius(16).Height(32).Clicked() && h.onClose != nil {
 					h.onClose()
 				}
 			}
