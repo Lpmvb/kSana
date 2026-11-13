@@ -36,13 +36,14 @@ func (a *App) panelView(c *ui.Context) {
 			ui.Text(c, "点击或按 Return 录入组合键；Esc 取消录入。").FontSize(12).TextColor(t.TextMuted)
 		})
 		ui.Column(c).WidthPercent(100).Padding(16).Gap(10).Background(glassSurface(c)).Border(1, glassBorder(c)).Radius(16).Children(func() {
-			ui.Text(c, "保存位置").FontSize(13).Bold()
+			ui.Text(c, "保存与录屏").FontSize(13).Bold()
 			ui.TextInput(c.Key("directory"), &a.directory).Label("保存目录").WidthPercent(100)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				if ui.Button(c, "选择文件夹…").Radius(14).Disabled(a.choosingDirectory).Clicked() {
 					a.chooseDirectory()
 				}
-				ui.Text(c, "PNG 图像保存到此文件夹。").FontSize(12).TextColor(t.TextMuted).Grow(1)
+				ui.Spacer(c)
+				ui.Checkbox(c, &a.recordAudio, "录制系统声音").Tooltip("截图 PNG 与录屏 MP4 保存到此文件夹；系统声音写入 MP4，麦克风暂不支持。")
 			})
 		})
 		if a.status != "" {
@@ -63,7 +64,9 @@ func (a *App) panelView(c *ui.Context) {
 }
 
 func (a *App) settingsDirty() bool {
-	return strings.TrimSpace(a.shortcut) != a.config.Shortcut || strings.TrimSpace(a.directory) != a.config.Directory
+	return strings.TrimSpace(a.shortcut) != a.config.Shortcut ||
+		strings.TrimSpace(a.directory) != a.config.Directory ||
+		a.recordAudio != a.config.RecordAudio
 }
 
 func (a *App) chooseDirectory() {
@@ -156,7 +159,7 @@ func (a *App) applySettings() {
 			return
 		}
 	}
-	next := settings{Shortcut: shortcut, Directory: directory}
+	next := settings{Shortcut: shortcut, Directory: directory, RecordAudio: a.recordAudio}
 	if err := writeSettings(next); err != nil {
 		if rebind {
 			mygo.GlobalShortcut.Unregister(shortcut)
@@ -170,9 +173,7 @@ func (a *App) applySettings() {
 	a.config = next
 	a.status = "设置已保存"
 	a.settingsError = false
-	if a.tray != nil {
-		a.tray.SetToolTip("kSana · " + shortcut)
-	}
+	a.setRecordingTooltip()
 }
 
 func writeSettings(s settings) error {

@@ -69,3 +69,42 @@
 
     dist/kSana.app/Contents/MacOS/kSana --verify-window --smoke-output artifacts/native-window.png
     dist/kSana.app/Contents/MacOS/kSana --window
+
+## 2026-11-13 录屏
+
+环境同上：Apple M2、macOS 27.0.1、单块 3840×2160 显示器（1920×1080 pt，2×），Go 1.27.3、MyGo v0.7.1。录屏使用 macOS 15+ 的 `SCStream` + `SCRecordingOutput`；应用部署目标仍为 macOS 14。
+
+### 已通过
+
+- `go test ./...`、`go test -race ./...`、`go vet ./...`。
+- 状态机：倒计时取消、开始阶段请求停止、保存中忽略重复停止、失败状态关闭、音频设置需要保存、旧 `settings.json` 缺省音轨为关闭；无头 HUD 的倒计时、计时、保存、失败状态与按钮。
+- 区域框选：录制模式隐藏标注工具栏；拖动返回选区和像素尺寸；`⌘A`/Enter 录制全屏；Esc 取消；生成 `artifacts/recording-selection.png` 检查遮罩、尺寸胶囊和“录制全屏/取消”布局。
+- 无头 HUD 生成 `artifacts/recording-hud.png`：280×68 深色圆角条、红点、`00:13`、停止按钮；倒计时/保存/失败文字和按钮均在窗口内。该图由 `ui.Tester` 生成，不是系统窗口合成截图。
+- 原生全屏：`--verify-record` 输出 3840×2160、1.97–1.99 秒、1.9–6.3 MB、无音轨；`kSana recording filter: apps=1 windows=1`，品红验证面板中心像素为背景色，不是品红。
+- 过滤竞态与修复：最初两次验证出现 `apps=0 windows=0`，品红面板实际进入录像（读到 `{255,64,255}`），但旧的 `G<40` 阈值没有识别。改为在 `ms_record_start` 内最多 5 次、每次间隔 100 ms 重新查询 `SCShareableContent`，让刚显示的 HUD/验证面板进入快照；验证阈值改为 `R>200 && B>200 && G<160`。修复后连续 3 次全屏、3 次区域和 2 次带声音录制均为 `apps=1 windows=1`，面板中心为背景色。
+- 原生区域：`--verify-record-region` 的 800×600 点选区输出 1600×1200、1.98–1.99 秒、0.1–0.5 MB；品红面板位于 `(400,320)` 的视频像素为背景色。
+- 系统声音：`--verify-record --record-audio` 输出 3840×2160、2.03–2.06 秒，`audio=true`；关闭时同一路径 `audio=false`，无音轨。
+- 实机 HUD 点击：`--record` 启动，倒计时后真实录制；用合成鼠标事件点击 HUD“停止”，日志从 `RECORDING START: 3840x2160` 到 `RECORDING SAVED` 恰好 2 秒，文件 4.4 MB，证明面板按钮可点击且只生成一个文件。
+- 实机区域流程：`--record-region` 显示冻结浮层；合成拖拽 `(200,200)→(1000,800)` 后浮层关闭并开始录制，选区 826×654 点输出 1652×1308，4 秒保存 806 KB。
+- 退出收尾：录制中发送 SIGTERM，`OnBeforeQuit` 先停止并等待系统写完，日志 `RECORDING SAVED ON QUIT: duration=1s size=2035290`，文件可回读；进程退出前不重命名未完成文件。
+- 完整 HUD 流程的自动停止：`--record --record-seconds 12 --record-output artifacts/perf-recording.mp4`，3 秒倒计时后录制 12 秒，`RECORDING SAVED: duration=12s size=23352686 dims=3840x2160`。
+
+### 性能实测
+
+| 场景 | 时长 | 文件 | 应用进程 CPU（user+sys） | 最大 RSS |
+|---|---:|---:|---:|---:|
+| 全屏 4K，无声音 | 12 秒 | 23,352,686 B（约 22.3 MiB，约 1.9 MB/s） | 138 ms + 48 ms | 121,585,664 B（约 116 MiB） |
+| 全屏 4K，无声音 | 5 秒 | 15,418,556 B（约 14.7 MiB） | 未单独采样 | 未单独采样 |
+| 区域 1652×1308 | 4 秒 | 806 KB | 91 ms + 28 ms | 257,409,024 B（约 245 MiB） |
+
+CPU/RSS 来自应用进程内的 `getrusage(RUSAGE_SELF)`，不包含 ScreenCaptureKit 系统编码进程；单次样本，不能当作 P95 或稳定均值。文件大小随画面内容变化很大，不能由单条视频推算码率上限。区域样本 RSS 较高可能与冷启动/Go 堆状态有关，未做多轮归因。
+
+### 验证边界
+
+- 未在 macOS 14 实机运行；代码用 `@available(macOS 15.0, *)` 隔离，`RecordingSupported()` 返回 false，菜单禁用并提示，截图路径不受影响。macOS 14 的运行时回退没有实机证据。
+- 当前机器已允许屏幕录制，未撤销 TCC 权限验证“拒绝/撤销后”的原生错误文案和临时文件清理；代码映射 `SCStreamErrorUserDeclined`，开始失败会删除 `.part.mp4`，但这一路径没有实机日志样本。
+- 未验证录制中物理断开显示器；`OnDisplaysChanged` 会请求停止并保留可回读部分，但没有实机触发记录。
+- 音轨只验证“存在/不存在”，未用波形或听感确认系统声音内容、延迟或音量。
+- 区域拖动和 HUD 点击由合成 `CGEvent` 完成，未覆盖物理鼠标、VoiceOver 或系统“减少透明度”下的 HUD 外观。
+- HUD 设置了 `NSWindowSharingNone`，`screencapture` 不会截到它；实际窗口外观只通过无头渲染图和点击行为验证，未取得系统合成截图。
+- 没有多显示器、混合缩放、全屏 Space、Intel Mac 或长时间（>1 分钟）录制的数据；没有 Instruments 帧时间/能耗曲线。

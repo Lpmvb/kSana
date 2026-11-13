@@ -10,10 +10,13 @@ import (
 	"log"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"kSana/internal/appearance"
 	"kSana/internal/capture"
 	"kSana/internal/editor"
@@ -25,7 +28,7 @@ func (a *App) verifyOverlay() {
 	for i, display := range displays {
 		images[i] = demoImage(display.Bounds.Width, display.Bounds.Height)
 	}
-	a.showOverlays(displays, images, time.Now(), context.Background(), 0, false)
+	a.showOverlays(displays, images, time.Now(), context.Background(), 0, captureScreenshot)
 	check := func() {
 		if len(displays) == 0 {
 			a.smokeErr = fmt.Errorf("没有可验证的显示器")
@@ -56,6 +59,124 @@ func (a *App) verifyOverlay() {
 // verifyWindow lists real windows and captures a representative one
 // without the desktop. It is an explicit CLI test, never run by normal
 // app startup.
+// verifyRecording records the main display for two seconds with a magenta
+// kSana-owned panel on screen. The panel must not appear in the MP4: that
+// proves the content filter excluded this process, and with it the HUD.
+func (a *App) verifyRecording(displays []mygo.Display) {
+	err := a.verifyRecordingOnce(displays)
+	mygo.RunOnMain(func() {
+		a.smokeErr = err
+		if err != nil {
+			log.Print("RECORD VERIFY FAILED: ", err)
+		}
+		mygo.App.Quit()
+	})
+}
+
+func (a *App) verifyRecordingOnce(displays []mygo.Display) error {
+	if !capture.RecordingSupported() {
+		return fmt.Errorf("录屏需要 macOS 15 或更高版本")
+	}
+	if len(displays) == 0 {
+		return fmt.Errorf("没有可验证的显示器")
+	}
+	display := displays[0]
+	for _, candidate := range displays {
+		if candidate.Primary {
+			display = candidate
+			break
+		}
+	}
+	target := capture.RecordingTarget{DisplayID: uint32(display.ID)}
+	panelX, panelY := 60, 60
+	panelWidth, panelHeight := 240, 160
+	sampleX, sampleY := 180, 140
+	wantWidth := evenPixel(float64(display.Bounds.Width), display.ScaleFactor)
+	wantHeight := evenPixel(float64(display.Bounds.Height), display.ScaleFactor)
+	label := "full"
+	if a.opts.VerifyRecordRegion {
+		target = capture.RecordingTarget{DisplayID: uint32(display.ID), X: 100, Y: 100, Width: 800, Height: 600}
+		panelX, panelY = 200, 200
+		panelWidth, panelHeight = 200, 120
+		sampleX, sampleY = 300, 260
+		wantWidth = evenPixel(800, display.ScaleFactor)
+		wantHeight = evenPixel(600, display.ScaleFactor)
+		label = "region"
+	}
+	panel := mygo.NewWindow(mygo.WindowOptions{
+		Title: "kSana 录屏验证", X: display.Bounds.X + panelX, Y: display.Bounds.Y + panelY, Width: panelWidth, Height: panelHeight,
+		Hidden: true, Panel: true, Frameless: true, AlwaysOnTop: true, DisableResize: true, DisableMove: true,
+		Content: ui.View(func(c *ui.Context) {
+			ui.Box(c).Fill().Background(ui.RGBA(255, 0, 255, 1))
+		}),
+	})
+	panel.ShowInactive()
+	defer panel.Close()
+	time.Sleep(300 * time.Millisecond)
+
+	path := a.opts.SmokeOutput
+	if path == "" || path == "native-capture.png" || !strings.HasSuffix(strings.ToLower(path), ".mp4") {
+		path = "artifacts/native-recording-" + label + ".mp4"
+		if a.opts.RecordAudio {
+			path = "artifacts/native-recording-" + label + "-audio.mp4"
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	_ = os.Remove(path)
+	options := capture.RecordingOptions{
+		Target:     target,
+		Audio:      a.opts.RecordAudio,
+		ShowCursor: true,
+		ShowClicks: true,
+	}
+	recorder, info, err := capture.StartRecording(options, path)
+	if err != nil {
+		return err
+	}
+	defer recorder.Free()
+	if info.SelfApps == 0 && info.SelfWindows == 0 {
+		return fmt.Errorf("内容过滤没有识别到 kSana 应用或窗口（apps=0 windows=0），无法证明验证面板被排除")
+	}
+	if a.opts.RecordAudio {
+		_ = exec.Command("afplay", "/System/Library/Sounds/Glass.aiff").Start()
+	}
+	time.Sleep(2 * time.Second)
+	final, err := recorder.Stop()
+	if err != nil {
+		return err
+	}
+	probe, err := capture.ProbeVideo(path)
+	if err != nil {
+		return fmt.Errorf("回读录像：%w", err)
+	}
+	if probe.Width != wantWidth || probe.Height != wantHeight {
+		return fmt.Errorf("录像尺寸 %dx%d，期望 %dx%d", probe.Width, probe.Height, wantWidth, wantHeight)
+	}
+	if probe.Duration < 1200*time.Millisecond || probe.Duration > 4*time.Second {
+		return fmt.Errorf("录像时长异常：%s", probe.Duration)
+	}
+	if final.HasAudio != a.opts.RecordAudio || probe.HasAudio != a.opts.RecordAudio {
+		return fmt.Errorf("音轨状态不一致：stop=%t probe=%t want=%t", final.HasAudio, probe.HasAudio, a.opts.RecordAudio)
+	}
+	at := probe.Duration / 2
+	x := int(math.Round((float64(sampleX) - target.X) * display.ScaleFactor))
+	y := int(math.Round((float64(sampleY) - target.Y) * display.ScaleFactor))
+	pixel, err := capture.SampleVideoPixel(path, at, x, y)
+	if err != nil {
+		return fmt.Errorf("读取录像帧：%w", err)
+	}
+	if pixel.R > 200 && pixel.B > 200 && pixel.G < 160 {
+		return fmt.Errorf("kSana 验证窗口出现在录像中（%d,%d = %v），内容过滤失败", x, y, pixel)
+	}
+	log.Printf("RECORD VERIFY PASS (%s): %dx%d, %s, %.1f MB, audio=%t, filter apps=%d windows=%d, excluded kSana panel at (%d,%d)=%v, %s", label,
+		probe.Width, probe.Height, probe.Duration.Round(10*time.Millisecond),
+		float64(probe.FileSize)/(1024*1024), probe.HasAudio, info.SelfApps, info.SelfWindows, x, y, pixel, path)
+	_ = info
+	return nil
+}
+
 func (a *App) verifyWindow(displays []mygo.Display) {
 	err := a.verifyWindowOnce(displays)
 	mygo.RunOnMain(func() {

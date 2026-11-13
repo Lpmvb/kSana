@@ -1,8 +1,8 @@
 # 录屏支持
 
-Status: Build | Size: L | Branch: feat/screen-recording | Updated: 2026-11-13
+Status: Verify | Size: L | Branch: feat/screen-recording | Updated: 2026-11-13
 Run: autopilot — release scope: PR, UI trial: keep（首个可运行切片后试一次）
-Next: ④ Build S1：全屏录制、HUD、菜单和原生验证。
+Next: ⑤ Verify 已完成；等待验收，然后提交 PR 和最终验证表。
 
 ## Requirement
 **Problem**: 目前 kSana 只能截取单帧图像。需要演示操作、复现问题或录教程的用户必须另装录屏工具，录完还要再导入其他工具；kSana 已有的框选、窗口枚举和保存目录帮不上忙。
@@ -51,10 +51,10 @@ Feasibility spike（2026-11-13，/tmp/ksana-rec-spike，未入库）:
 - `capturesAudio=YES` + 播放系统声音：MP4 出现独立音频轨（`AVAssetTrack` mediaType=soun），时长 4.108 s。
 - 结论：不需要自己接 AVAssetWriter；`SCRecordingOutput` 已处理编码、时长和音轨。`SCRecordingOutput` 需 macOS 15。
 
-Unknowns:
-- kSana 作为 LSUIElement 应用是否出现在 `SCShareableContent.applications`；不在时需用“按本进程窗口排除”，并要求 HUD 先显示再建 filter。→ 实现时记录日志，并在 `--verify-record` 中用高亮测试窗口验证像素不进入录像。
-- `SCRecordingOutput` 在 4K 30 fps 下的 CPU/内存与长时录制稳定性 → 实现后记录 5 次短录制的 CPU 与文件大小，不做分位数声明。
-- macOS 15/26 与 27 的行为差异 → 只在当前 27 实测，文档写明边界。
+Resolved / remaining:
+- kSana 是 LSUIElement，但打包运行时出现在 `SCShareableContent.applications`（日志 `apps=1 windows=1`）；同时实现按本进程窗口排除作为回退。`--verify-record` 的品红面板不设 `NSWindowSharingNone`，像素校验证明应用/窗口过滤生效。
+- 4K 30 fps 实测：12 秒 23.3 MB，应用进程 CPU 186 ms，最大 RSS 116 MiB；单次样本，未做 5 次分位数，也不包含系统编码进程。
+- macOS 15/26 与 27 的差异未实测；只在当前 27 验证，文档写明边界。
 
 ## Design
 
@@ -73,7 +73,7 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 菜单栏 / 文件菜单 | Idle | “录制全屏”“录制区域…”“停止录屏”（停止禁用） | AC1, AC2 |
 | 菜单栏 / 文件菜单 | macOS 14 | 录制项禁用，标签提示需要 macOS 15 | AC4 |
 | 录制 HUD | Counting | 大号剩余秒数、“秒后开始录屏”、“取消” | AC1 |
-| 录制 HUD | Starting | “正在开始录屏…”，无可用按钮 | AC1 |
+| 录制 HUD | Starting | “正在开始录屏…” +“取消”；取消后“停止中…” | AC1 |
 | 录制 HUD | Recording | 红点、`00:12`、“正在录制 · 点击停止并保存”、“停止” | AC1, AC5 |
 | 录制 HUD | Saving | “正在保存…”，“停止”禁用 | AC5 |
 | 录制 HUD | Failed | “录屏未保存”、具体错误、“关闭” | AC4, AC7 |
@@ -84,8 +84,8 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Saved | “录屏已保存”+ 文件名，点击在 Finder 中显示 | AC5 |
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
-**Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“录屏”“录制系统声音”“系统声音会写入 MP4；麦克风暂不支持。”
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。
+**Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“截图 PNG 与录屏 MP4 保存到此文件夹；系统声音写入 MP4，麦克风暂不支持。”
+**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。
 
 ### Technical
 **Data shape**:
@@ -105,13 +105,16 @@ type recordingSession struct {
     stopRequested bool
     token       uint64
     cancelMonitor context.CancelFunc
+    countdown    *time.Timer
+    info         capture.RecordingInfo
+    usageStart   processUsage
 }
 ```
 `capture.RecordingTarget{DisplayID uint32; X, Y, Width, Height float64}`; `RecordingTarget` zero width/height means full display. `capture.Recorder` wraps the native `MSRecorder*`; `RecordingInfo{Duration, FileSize, Width, Height, HasAudio}`. All UI transitions run on the main thread; only `StartRecording`/`Stop`/`Status` touch native from workers.
 
 **Boundaries & interfaces**:
 - `internal/capture/recording_darwin.{h,m,go}`: `RecordingSupported`, `StartRecording`, `(*Recorder).Stop/Status/Free`, `ProbeVideo`, `SampleVideoPixel`. `StartRecording` blocks while ScreenCaptureKit prepares; callers run it on a goroutine. `MSRecorder` is `__bridge_retained` and released by `Free` after `Stop`.
-- `internal/app/recording.go`: session state machine, paths, menu/tray state, notifications, monitor goroutine.
+- `internal/app/recording.go`: session state machine, paths, menu/tray state, notifications, monitor goroutine, `getrusage` performance logging.
 - `internal/app/recording_hud.go`: HUD window and view; reads phase/started/countdown/message, calls `onStop`/`onClose`.
 - `internal/app/overlay.go`: add record-selection mode (`onRecord`, `recording`), hide toolbar, reuse frozen canvas and size badge.
 - `internal/app/app.go` / `menus.go` / `settings.go`: entry points, recording guard, menu items, settings field `RecordAudio`.
@@ -122,9 +125,10 @@ type recordingSession struct {
 - `SCRecordingOutput`/stream fails mid-recording → monitor polls `Status` every 500 ms; stop/finalize; keep the partial file only if `ProbeVideo` succeeds; notify “录制已中断”。
 - Stop/finish timeout → return error; keep temp path in the message; don't delete a potentially valid file.
 - Disk full / writer error → error message, no final rename.
-- App quits while recording → `OnBeforeQuit` stops and finalizes synchronously; HUD closed; no orphan stream.
-- Display changes → stop/finalize before the screenshot session handles the change.
-- Second start/stop → state machine ignores; stop while starting sets `stopRequested` and stops as soon as start returns.
+- App quits while recording → `OnBeforeQuit` stops and finalizes synchronously; HUD closed; no orphan stream. The native stop is idempotent and concurrent callers wait on the same completion.
+- Display changes → `displaysChanged` requests stop/finalize before the screenshot session handles the change.
+- Second start/stop → state machine ignores; stop while starting sets `stopRequested` and stops as soon as start returns; stop during saving returns without creating another file.
+- 保存失败/中断 → 只有 `ProbeVideo` 可解析且能解码一帧的部分文件才重命名保留；否则删除 `.part.mp4` 并显示错误。
 
 **Options**
 | Option | Benefit | Cost | Risk |
@@ -133,7 +137,13 @@ type recordingSession struct {
 | B `SCStream` + `AVAssetWriter` | Works on macOS 14 | ~300 lines, manual timestamps/audio/sync; more failure modes | Higher risk, more tests |
 | C `screencapture -v` shell | Tiny code | No HUD control, no app/window exclusion, no audio toggle, poor UX | Not a product feature |
 
-Critique: <pending fresh-model review>.
+Critique（2026-11-13，fresh-model review）:
+- 状态覆盖不完整：缺权限拒绝/撤销、无显示器、音频不可用、磁盘满、倒计时/框选取消、starting/saving、区域最小尺寸、Retina 输出尺寸、录制中切换音频。→ 实现增加 HUD failed/starting/saving、菜单禁用、最小 8 pt、偶数像素换算；音频设置只影响下一次录制。
+- `SCStream` + `SCRecordingOutput` 已是当前最短路径，不引入 AVAssetWriter。
+- 结束条件必须由 `SCRecordingOutputDelegate` 的 finish 事件决定，stop completion 只代表采集停止；过早重命名、通知或退出会留下坏文件。→ 用 finish 信号量、幂等 stop 和 app session token 串行化 start/stop/quit/display-change；保存态忽略重复停止。
+- 回读不能只看元数据。→ 保留部分文件前要求 `ProbeVideo` 可解析、时长 ≥300 ms，并实际解码一帧；失败则删除临时文件。
+- 排除测试必须覆盖 HUD、其他 kSana 窗口和区域路径。→ `--verify-record` 用 kSana 自有的品红面板（不设 sharingType）验证 `SCContentFilter`，`--verify-record-region` 把面板放进选区内；HUD 另加 `NSWindowSharingNone`。验证中发现刚显示的窗口可能不在第一次 `SCShareableContent` 快照里，导致 `apps=0 windows=0` 和面板泄漏；`ms_record_start` 改为最多 5 次、每次 100 ms 重查，品红判定改为 R/B>200 且 G<160。
+- 音频开关在录制中改变不能影响已开始的流。→ 只读 `a.recordAudio` 启动参数，设置页改动需保存且下一次生效。
 
 **Decisions**
 - 2026-11-13 v1 只做全屏 + 区域，不做窗口/麦克风（user decision，Gate 1“按推荐做”）。
@@ -145,11 +155,26 @@ Critique: <pending fresh-model review>.
 | Slice | Covers | Change locations | Check | Model | Group | Status |
 |---|---|---|---|---|---|---|
 | S0 | — | spec, mock, AGENTS | `git status` | main | 0 | ☑ |
-| S1 全屏录制 + HUD + 菜单 + `--verify-record` | AC1, AC5, AC6, AC8 | `internal/capture/recording_darwin.*`, `internal/app/recording*.go`, `app.go`, `menus.go`, `main.go`, `verify.go` | `go test ./...`, `--verify-record` | main | 1 | ☐ |
-| S2 区域录制复用框选浮层 | AC2 | `overlay.go`, `app.go`, `recording.go`, tests | `go test ./internal/app -run Recording`, native region verify | main | 2 | ☐ |
-| S3 系统声音设置 + 音频轨校验 | AC3 | `settings.go`, `settings_test.go`, `recording.go`, verify flag | `go test ./internal/app`, `--verify-record --record-audio` | main | 3 | ☐ |
-| S4 失败/退出/显示器变化 + 通知 | AC4, AC7 | `recording.go`, `app.go`, `menus.go`, `verify.go` | unit tests, manual quit/display test | main | 4 | ☐ |
-| S5 文档、视觉对比、最终验证 | AC8, all | `README.md`, `TESTING.md`, `INTERFACE.md`, `PERFORMANCE.md`, `packaging/Info.plist` | full suite + native commands + screenshots | main | 5 | ☐ |
+| S1 全屏录制 + HUD + 菜单 + `--verify-record` | AC1, AC5, AC6, AC8 | `internal/capture/recording_darwin.*`, `internal/app/recording*.go`, `app.go`, `menus.go`, `main.go`, `verify.go` | `go test ./...`, `--verify-record` | main | 1 | ☑ |
+| S2 区域录制复用框选浮层 | AC2 | `overlay.go`, `app.go`, `recording.go`, tests | `go test ./internal/app -run Recording`, native region verify | main | 2 | ☑ |
+| S3 系统声音设置 + 音频轨校验 | AC3 | `settings.go`, `settings_test.go`, `recording.go`, verify flag | `go test ./internal/app`, `--verify-record --record-audio` | main | 3 | ☑ |
+| S4 失败/退出/显示器变化 + 通知 | AC4, AC7 | `recording.go`, `app.go`, `menus.go`, `verify.go` | unit tests, manual quit/display test | main | 4 | ☑ |
+| S5 文档、视觉对比、最终验证 | AC8, all | `README.md`, `TESTING.md`, `INTERFACE.md`, `PERFORMANCE.md`, `packaging/Info.plist` | full suite + native commands + screenshots | main | 5 | ☑ |
+
+**Evidence (2026-11-13)**
+| Check | Command | Result |
+|---|---|---|
+| Unit/UI/race/vet | `go test ./...`, `go test -race ./...`, `go vet ./...` | pass |
+| Full recording | `--verify-record --smoke-output artifacts/native-recording-full.mp4` | 3840×2160, 1.97–1.99 s, no audio, kSana panel excluded (`apps=1 windows=1`); 3× stress pass |
+| Region | `--verify-record-region --smoke-output artifacts/native-recording-region.mp4` | 800×600 pt → 1600×1200, 1.98–1.99 s, panel excluded; 3× stress pass |
+| Audio | `--verify-record --record-audio --smoke-output artifacts/native-recording-audio.mp4` | 3840×2160, 2.03–2.06 s, audio=true; off has no track |
+| Real HUD click | `--record` + synthetic click on HUD stop | 2 s, 4.4 MB, one file |
+| Real region drag | `--record-region` + synthetic drag | 826×654 pt → 1652×1308, 4 s, 806 KB |
+| Quit finalize | SIGTERM during `--record` | 1 s clip, 2.0 MB, no crash |
+| HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | `artifacts/recording-hud.png`, `artifacts/recording-selection.png` |
+| 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording.mp4` | 23.3 MB, app CPU 186 ms, max RSS 116 MiB (single sample) |
+
+Detailed evidence and boundaries: [TESTING.md](../TESTING.md#2026-11-13-录屏).
 
 **Ship plan**: build `dist/kSana.app`; run `--smoke-test`, `--verify-window`, `--verify-editor`, `--verify-overlay`, `--verify-record` (video and audio); create a PR from `feat/screen-recording`; attach screenshots and the verification table. No deploy.
 **Rollback plan**: `git revert` the merge commit, rebuild `dist/kSana.app`; recordings already on disk stay. If recording regresses screenshots, revert the recording commits and keep the screenshot baseline.

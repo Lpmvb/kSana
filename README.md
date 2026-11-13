@@ -1,6 +1,6 @@
 # kSana
 
-使用 **MyGo v0.7.1 原生 UI、Metal 和 ScreenCaptureKit** 的 macOS 截图程序。
+使用 **MyGo v0.7.1 原生 UI、Metal 和 ScreenCaptureKit** 的 macOS 截图与录屏程序。
 编辑界面参考用户提供的 Shottr 截图：顶部图标工具栏、棋盘格画布、居中图像、颜色读数、尺寸与缩放。
 
 ## 打开应用
@@ -14,6 +14,8 @@
 - 图片默认保存到 **~/Pictures/kSana**；右键菜单栏图标 →“设置”可修改目录和快捷键。
 - 快捷键点击后直接按组合键录入，再点“应用设置”保存；Esc 取消录入，录入期间暂停原快捷键。
 - 截图时 **Esc** 取消、**⌘A** 选中全屏、**空格** 开关放大镜、**W** 切换窗口截图。菜单栏图标右键菜单和“文件”菜单也可直接“截取窗口”。
+- 录屏需要 **macOS 15+**：右键菜单栏图标或“文件”菜单 →“录制全屏”（3 秒倒计时）或“录制区域…”（拖动后立即开始）；录制中左键点击菜单栏图标或选“停止录屏”结束。右上角 HUD 显示计时，保存时显示“正在保存”。
+- 录屏为 H.264 MP4、30 fps、原生像素，包含光标和点击高亮；默认不录声音。设置 →“录制系统声音”可包含系统声音；麦克风暂不支持。HUD 和 kSana 的其他窗口不会出现在录像中。
 
 ## 已实现功能
 
@@ -37,11 +39,22 @@
 
 窗口截图通过 ScreenCaptureKit 单独渲染目标窗口，不受其他窗口遮挡，按窗口实际像素保存（Retina 2× 窗口得到 2× 像素），圆角外透明。窗口列表只包含当前空间可共享的普通窗口；悬浮面板、菜单栏、Dock 和全屏无标题的虚拟显示窗口不进入列表。跨屏窗口会截取完整内容，各显示器上的可见部分会一起高亮。窗口截图暂不添加 macOS 原生截图那样的窗口阴影。
 
-这是一个可运行的第一版，当前不包含 Shottr 的滚动长截图、OCR、对象缩放手柄或图像重采样。框选限制在单块显示器内；已接入多屏枚举和逐屏浮层，但本次只有单屏硬件验证。取色读取原始截图，不包含后加标注。
+## 录屏
+
+录屏使用 `SCStream` + `SCRecordingOutput`，由系统编码并封装 MP4；不需要 `AVAssetWriter`，也不在空闲时保留采集流。全屏录制固定 3 秒倒计时，区域录制在松开鼠标后立即开始；录制中可以停止，停止后先等待系统写完 MP4，再重命名并通知。
+
+- 输出：H.264 MP4，30 fps，显示器原生像素；区域录制按选区在显示器上的点坐标换算 Retina 像素。
+- 光标：显示光标和点击高亮。
+- 声音：默认关闭；设置中勾选“录制系统声音”后写入系统声音轨，不采集麦克风。该设置对下一次录制生效。
+- 保存：与截图相同目录，文件名 `kSana-<时间>.mp4`；录制中写隐藏的 `.part.mp4`，成功后原子重命名，启动失败删除临时文件。磁盘或写入失败会保留可回读的已录部分并提示。
+- 排除：用 `SCContentFilter` 排除 kSana 应用及其窗口；HUD 额外设置 `NSWindowSharingNone`。`--verify-record` 会用一块 kSana 自有的品红面板做像素校验，确认它没有出现在 MP4 中。
+- 限制：仅全屏或单显示器内的矩形区域；不做窗口录制、多显示器拼接、暂停/继续、剪辑、麦克风/摄像头、GIF/HEVC、自定义帧率/码率。
+
+这是可运行的第一版，当前不包含 Shottr 的滚动长截图、OCR、对象缩放手柄或图像重采样。框选限制在单块显示器内；已接入多屏枚举和逐屏浮层，但本次只有单屏硬件验证。取色读取原始截图，不包含后加标注。macOS 14 仍可使用截图；录屏入口会禁用并提示需要 macOS 15。
 
 ## 构建
 
-要求 macOS 14+、Xcode Command Line Tools 和 Go。MyGo v0.7.1 要求 Go 1.27.3；GOTOOLCHAIN=auto 会自动获取匹配工具链。
+要求 macOS 14+、Xcode Command Line Tools 和 Go；录屏功能需要 macOS 15+。MyGo v0.7.1 要求 Go 1.27.3；GOTOOLCHAIN=auto 会自动获取匹配工具链。
 
     bash scripts/build.sh
     open dist/kSana.app
@@ -52,7 +65,8 @@
 
 ## 性能设计
 
-- **按需单帧采集**，不常驻录屏、不轮询鼠标。
+- **按需采集**：空闲时不创建截图或录屏流，也不轮询鼠标；录屏会话内才运行 30 fps 的 `SCStream`，停止或退出时结束。
+- 录屏只保留一个控制条和一个采集流；HUD 仅在倒计时/录制时每秒刷新，保存和失败态停止计时。系统编码在 ScreenCaptureKit 管线中完成，应用进程主要负责生命周期和文件收尾。
 - 每次框选复用一个位图和 GPU 纹理；鼠标移动不重新采集、编码或复制整屏图像。
 - 采集、图像转换、裁切和 PNG 编码在后台工作；原生窗口操作回到主线程。
 - 框选完成后只保留选区图像，释放逐屏截图引用。取消会话后，旧异步结果不能替换新会话。
@@ -78,16 +92,19 @@
     KSANA_TRACE=1 dist/kSana.app/Contents/MacOS/kSana --smoke-test --smoke-count 5 --smoke-output artifacts/native-capture.png
     dist/kSana.app/Contents/MacOS/kSana --verify-editor --smoke-output artifacts/native-editor.png
     dist/kSana.app/Contents/MacOS/kSana --verify-window --smoke-output artifacts/native-window.png
+    dist/kSana.app/Contents/MacOS/kSana --verify-record --smoke-output artifacts/native-recording-full.mp4
+    dist/kSana.app/Contents/MacOS/kSana --verify-record-region --smoke-output artifacts/native-recording-region.mp4
+    dist/kSana.app/Contents/MacOS/kSana --verify-record --record-audio --smoke-output artifacts/native-recording-audio.mp4
     dist/kSana.app/Contents/MacOS/kSana --window
 
-前两条验证 ScreenCaptureKit 采集并输出阶段耗时；`--verify-editor` 使用隐藏的真实 AppKit 窗口渲染编辑器，写入系统剪贴板后回读 PNG，核对图像尺寸与遮挡像素，再保存并回读 PNG，会替换剪贴板内容。`--verify-window` 列出真实窗口，优先截取非整屏的最大窗口，核对图像与窗口点尺寸的比例后保存 PNG；需要截图权限和至少一个可见窗口。`--smoke-test`、`--verify-editor` 和 `--verify-window` 在完成后退出，失败返回非零状态。`--window` 启动后直接进入窗口截图模式，用于实机检查高亮、点击截取和编辑器衔接，需手动关闭。
+前两条验证 ScreenCaptureKit 采集并输出阶段耗时；`--verify-editor` 使用隐藏的真实 AppKit 窗口渲染编辑器，写入系统剪贴板后回读 PNG，核对图像尺寸与遮挡像素，再保存并回读 PNG，会替换剪贴板内容。`--verify-window` 列出真实窗口，优先截取非整屏的最大窗口，核对图像与窗口点尺寸的比例后保存 PNG；需要截图权限和至少一个可见窗口。`--smoke-test`、`--verify-editor`、`--verify-window` 和录屏验证在完成后退出，失败返回非零状态。`--verify-record` 真实录制 2 秒并回读 MP4 的尺寸、时长和音轨，同时用一块 kSana 自有的品红面板验证本进程窗口排除；`--verify-record-region` 验证 800×600 点区域输出 1600×1200 像素。`--record --record-seconds 10 --record-output artifacts/manual-recording.mp4` 用于在实机上跑完整 HUD/保存流程，`--record` 不指定秒数时会一直录制直到手动停止。`--window` 启动后直接进入窗口截图模式，用于实机检查高亮、点击截取和编辑器衔接，需手动关闭。
 
 无需截图权限的交互演示：
 
     dist/kSana.app/Contents/MacOS/kSana --demo
     dist/kSana.app/Contents/MacOS/kSana --editor-demo
 
-本次实测数据和验证边界见 [TESTING.md](TESTING.md)。
+本次实测数据和验证边界见 [TESTING.md](TESTING.md)，录屏性能数字见 [PERFORMANCE.md](PERFORMANCE.md)。
 
 编辑器的路径缓存、棋盘格遮挡剔除和拖动分配优化记录见 [PERFORMANCE.md](PERFORMANCE.md)。
 

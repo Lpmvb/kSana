@@ -143,7 +143,7 @@ func TestSettingsFormAndValidation(t *testing.T) {
 	if !saveOK || !quitOK || save.Y != quit.Y || quit.X < 300 || save.Y+save.H > 424 {
 		t.Fatalf("settings actions do not fit together at the right: save=%+v quit=%+v", save, quit)
 	}
-	for _, label := range []string{"保存目录", "选择文件夹…", "保存"} {
+	for _, label := range []string{"保存目录", "选择文件夹…", "录制系统声音", "保存"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("missing %s", label)
 		}

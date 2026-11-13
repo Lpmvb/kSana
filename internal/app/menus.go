@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo"
+	"kSana/internal/capture"
 	"kSana/internal/editor"
 )
 
@@ -9,6 +10,12 @@ import (
 // fields retain the system's copy/paste and undo behavior.
 func (a *App) installApplicationMenu() {
 	a.menuItems = make(map[string]*mygo.MenuItem)
+	a.recordingMenuItems = make(map[string]*mygo.MenuItem)
+	recordingCommand := func(id, label, tooltip string, fn func()) *mygo.MenuItem {
+		item := &mygo.MenuItem{ID: id, Label: label, ToolTip: tooltip, Disabled: !capture.RecordingSupported(), Click: func(*mygo.MenuItem, *mygo.Window) { fn() }}
+		a.recordingMenuItems[id] = item
+		return item
+	}
 	command := func(id, label, key string, fn func(*shotEditor)) *mygo.MenuItem {
 		item := &mygo.MenuItem{ID: id, Label: label, Accelerator: key, Disabled: true, Click: func(_ *mygo.MenuItem, w *mygo.Window) {
 			e := a.editor
@@ -44,6 +51,11 @@ func (a *App) installApplicationMenu() {
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			{Label: "开始截图", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.start() }},
 			{Label: "截取窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.startWindow() }},
+			mygo.Separator(),
+			recordingCommand("record-full", "录制全屏", "录制鼠标所在显示器，先倒计时 3 秒", a.startFullRecording),
+			recordingCommand("record-region", "录制区域…", "拖动选择要录制的屏幕区域", a.startRegionRecording),
+			recordingCommand("stop-recording", "停止录屏", "停止并保存当前录像", a.stopRecording),
+			mygo.Separator(),
 			command("save-image", "保存图像", "CmdOrCtrl+S", func(e *shotEditor) { e.onExport(true) }),
 			command("copy-image", "复制图像并关闭", "", func(e *shotEditor) { e.onExport(false) }),
 			mygo.Separator(), {Role: mygo.RoleClose},
@@ -81,4 +93,44 @@ func (a *App) syncApplicationMenu() {
 			item.SetEnabled(enabled)
 		}
 	}
+	a.syncRecordingMenu()
+}
+
+func (a *App) syncRecordingMenu() {
+	if a.recordingMenuItems == nil {
+		return
+	}
+	supported := capture.RecordingSupported()
+	active := a.recording != nil
+	for _, id := range []string{"record-full", "record-region"} {
+		if item := a.recordingMenuItems[id]; item != nil {
+			item.SetEnabled(!active && supported)
+		}
+	}
+	if item := a.recordingMenuItems["stop-recording"]; item != nil {
+		item.SetEnabled(active)
+	}
+}
+
+func (a *App) trayMenu() *mygo.Menu {
+	supported := capture.RecordingSupported()
+	active := a.recording != nil
+	full := "录制全屏"
+	region := "录制区域…"
+	stop := "停止录屏"
+	if !supported {
+		full = "录制全屏（需 macOS 15）"
+		region = "录制区域…（需 macOS 15）"
+	}
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "开始截图", Click: func(*mygo.MenuItem, *mygo.Window) { a.start() }},
+		{Label: "截取窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.startWindow() }},
+		mygo.Separator(),
+		{Label: full, Disabled: active || !supported, Click: func(*mygo.MenuItem, *mygo.Window) { a.startFullRecording() }},
+		{Label: region, Disabled: active || !supported, Click: func(*mygo.MenuItem, *mygo.Window) { a.startRegionRecording() }},
+		{Label: stop, Disabled: !active, Click: func(*mygo.MenuItem, *mygo.Window) { a.stopRecording() }},
+		mygo.Separator(),
+		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel() }},
+		mygo.Separator(), {Role: mygo.RoleQuit},
+	})
 }
