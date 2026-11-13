@@ -85,7 +85,7 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
 **Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“截图 PNG 与录屏 MP4 保存到此文件夹；系统声音写入 MP4，麦克风暂不支持。”
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。
+**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×68（mock 的 248×64 是紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。实现态无头截图：`specs/screen-recording/impl-hud-{counting,recording,saving,failed}.png`、`impl-region-selection.png`。
 
 ### Technical
 **Data shape**:
