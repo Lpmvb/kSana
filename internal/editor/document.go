@@ -198,29 +198,182 @@ func ArrowHead(a, b Point, length float64) [2]Point {
 		{b.X - length*math.Cos(angle+0.5), b.Y - length*math.Sin(angle+0.5)}}
 }
 
-// Rasterize only a stroke's bounding box, with one-pixel edge coverage.
+// line paints a round-capped stroke. Coverage is the distance from a pixel
+// center to the segment, with one pixel of antialiasing past the radius.
+// Short strokes fill their bounding box. Long diagonals fill only the
+// scanline span of the capsule; the box of a 4K diagonal is the whole frame.
 func line(img *image.RGBA, a, b Point, width float64, c color.RGBA) {
+	if c.A == 0 || img == nil || len(img.Pix) == 0 {
+		return
+	}
 	r := width / 2
 	bounds := image.Rect(int(math.Floor(math.Min(a.X, b.X)-r-1)), int(math.Floor(math.Min(a.Y, b.Y)-r-1)),
 		int(math.Ceil(math.Max(a.X, b.X)+r+1)), int(math.Ceil(math.Max(a.Y, b.Y)+r+1))).Intersect(img.Bounds())
+	if bounds.Empty() {
+		return
+	}
+	if bounds.Dx() > 32 && bounds.Dy() > 32 {
+		lineSpan(img, bounds, a, b, r, c)
+		return
+	}
+	lineBox(img, bounds, a, b, r, c)
+}
+
+func lineBox(img *image.RGBA, bounds image.Rectangle, a, b Point, r float64, c color.RGBA) {
 	vx, vy := b.X-a.X, b.Y-a.Y
 	l2 := vx*vx + vy*vy
+	cr, cg, cb := float64(c.R), float64(c.G), float64(c.B)
+	ink := float64(c.A) / 255
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		py := float64(y) + 0.5
+		i := img.PixOffset(bounds.Min.X, y)
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			px, py := float64(x)+0.5, float64(y)+0.5
-			t := float64(0)
-			if l2 > 0 {
-				t = max(0, min(1, ((px-a.X)*vx+(py-a.Y)*vy)/l2))
+			alpha := strokeAlpha(float64(x)+0.5, py, a.X, a.Y, vx, vy, l2, r, ink)
+			if alpha != 0 {
+				blendPixel(img.Pix, i, cr, cg, cb, alpha)
 			}
-			alpha := max(0, min(1, r+0.5-math.Hypot(px-(a.X+t*vx), py-(a.Y+t*vy)))) * float64(c.A) / 255
-			if alpha == 0 {
-				continue
-			}
-			i := img.PixOffset(x, y)
-			for k, v := range []uint8{c.R, c.G, c.B} {
-				img.Pix[i+k] = uint8(float64(v)*alpha + float64(img.Pix[i+k])*(1-alpha) + 0.5)
-			}
-			img.Pix[i+3] = 255
+			i += 4
 		}
 	}
+}
+
+func lineSpan(img *image.RGBA, bounds image.Rectangle, a, b Point, r float64, c color.RGBA) {
+	vx, vy := b.X-a.X, b.Y-a.Y
+	l2 := vx*vx + vy*vy
+	reach := r + 0.5
+	cr, cg, cb := float64(c.R), float64(c.G), float64(c.B)
+	ink := float64(c.A) / 255
+	minX := float64(bounds.Min.X) - 1
+	maxX := float64(bounds.Max.X)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		py := float64(y) + 0.5
+		lo, hi, ok := strokeXRange(a, b, py, reach)
+		if !ok {
+			continue
+		}
+		if lo < minX {
+			lo = minX
+		}
+		if hi > maxX {
+			hi = maxX
+		}
+		if lo > hi {
+			continue
+		}
+		x0 := int(math.Floor(lo-0.5)) - 1
+		x1 := int(math.Ceil(hi-0.5)) + 1
+		if x0 < bounds.Min.X {
+			x0 = bounds.Min.X
+		}
+		if x1 >= bounds.Max.X {
+			x1 = bounds.Max.X - 1
+		}
+		if x0 > x1 {
+			continue
+		}
+		i := img.PixOffset(x0, y)
+		for x := x0; x <= x1; x++ {
+			alpha := strokeAlpha(float64(x)+0.5, py, a.X, a.Y, vx, vy, l2, r, ink)
+			if alpha != 0 {
+				blendPixel(img.Pix, i, cr, cg, cb, alpha)
+			}
+			i += 4
+		}
+	}
+}
+
+func strokeAlpha(px, py, ax, ay, vx, vy, l2, r, ink float64) float64 {
+	t := 0.0
+	if l2 > 0 {
+		t = max(0, min(1, ((px-ax)*vx+(py-ay)*vy)/l2))
+	}
+	return max(0, min(1, r+0.5-math.Hypot(px-(ax+t*vx), py-(ay+t*vy)))) * ink
+}
+
+func blendPixel(pix []uint8, i int, cr, cg, cb, alpha float64) {
+	pix[i] = uint8(cr*alpha + float64(pix[i])*(1-alpha) + 0.5)
+	pix[i+1] = uint8(cg*alpha + float64(pix[i+1])*(1-alpha) + 0.5)
+	pix[i+2] = uint8(cb*alpha + float64(pix[i+2])*(1-alpha) + 0.5)
+	pix[i+3] = 255
+}
+
+// strokeXRange is the x interval of the round capsule at pixel-center y.
+// The interval is closed on the boundary; callers pad by a pixel and the
+// exact coverage test drops anything outside the radius.
+func strokeXRange(a, b Point, py, reach float64) (lo, hi float64, ok bool) {
+	lo, hi = math.Inf(1), math.Inf(-1)
+	add := func(l, h float64) {
+		if l < lo {
+			lo = l
+		}
+		if h > hi {
+			hi = h
+		}
+	}
+	addDisc := func(cx, cy float64) {
+		dy := py - cy
+		if dy > reach || dy < -reach {
+			return
+		}
+		half := math.Sqrt(reach*reach - dy*dy)
+		add(cx-half, cx+half)
+	}
+	addDisc(a.X, a.Y)
+	addDisc(b.X, b.Y)
+
+	dx, dy := b.X-a.X, b.Y-a.Y
+	length := math.Hypot(dx, dy)
+	if length < 1e-12 {
+		if lo > hi {
+			return 0, 0, false
+		}
+		return lo, hi, true
+	}
+	ux, uy := dx/length, dy/length
+	relY := py - a.Y
+	var pLo, pHi float64
+	if math.Abs(uy) < 1e-12 {
+		if math.Abs(relY) >= reach {
+			if lo > hi {
+				return 0, 0, false
+			}
+			return lo, hi, true
+		}
+		pLo, pHi = math.Inf(-1), math.Inf(1)
+	} else {
+		low := -reach - ux*relY
+		high := reach - ux*relY
+		scale := -uy
+		if scale > 0 {
+			pLo, pHi = low/scale, high/scale
+		} else {
+			pLo, pHi = high/scale, low/scale
+		}
+	}
+	var tLo, tHi float64
+	if math.Abs(ux) < 1e-12 {
+		proj := uy * relY
+		if proj < 0 || proj > length {
+			if lo > hi {
+				return 0, 0, false
+			}
+			return lo, hi, true
+		}
+		tLo, tHi = math.Inf(-1), math.Inf(1)
+	} else {
+		low := -uy * relY
+		high := length - uy*relY
+		if ux > 0 {
+			tLo, tHi = low/ux, high/ux
+		} else {
+			tLo, tHi = high/ux, low/ux
+		}
+	}
+	if bLo, bHi := math.Max(pLo, tLo), math.Min(pHi, tHi); bLo <= bHi {
+		add(a.X+bLo, a.X+bHi)
+	}
+	if lo > hi {
+		return 0, 0, false
+	}
+	return lo, hi, true
 }

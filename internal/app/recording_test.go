@@ -37,6 +37,23 @@ func TestRecordingTargetClampsAndRejectsTinySelections(t *testing.T) {
 	}
 }
 
+func TestHUDCaptureRectIsOnlyThePanel(t *testing.T) {
+	display := mygo.Display{Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080}}
+	left, top, width, height, ok := hudCaptureRect(display, 1920-recordingHUDWidth-16, 12)
+	if !ok || left != 1624 || top != 12 || width != recordingHUDWidth || height != recordingHUDHeight {
+		t.Fatalf("panel rect: %v %v %v %v %v", left, top, width, height, ok)
+	}
+	display.Bounds.X, display.Bounds.Y = 1920, 100
+	left, top, width, height, ok = hudCaptureRect(display, 1920-10, 100-20)
+	if !ok || left != 0 || top != 0 || width != recordingHUDWidth-10 || height != recordingHUDHeight-20 {
+		t.Fatalf("clamped rect: %v %v %v %v %v", left, top, width, height, ok)
+	}
+	display.Bounds.Width = 0
+	if _, _, _, _, ok = hudCaptureRect(display, 0, 0); ok {
+		t.Fatal("empty display captured")
+	}
+}
+
 func TestRecordingPathsAreUniqueAndCreateDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "kSana")
 	now := time.Date(2026, 11, 13, 9, 41, 2, 123456789, time.Local)

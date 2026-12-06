@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"image/draw"
 	"log"
 	"math"
 	"time"
@@ -177,44 +176,52 @@ func (h *recordingHUD) view(c *ui.Context) {
 	})
 }
 
-// captureHUDBackdrop captures the desktop under the HUD before the HUD or a
-// recording stream exists, so the glass material has the same backdrop as the
-// screenshot hint. It runs synchronously; an 8s native timeout is the worst
-// case, and a failure falls back to the theme surface.
+// captureHUDBackdrop captures only the desktop under the HUD, before the HUD
+// or a recording stream exists. A full-frame grab is the same system call
+// plus a 4K conversion that this backdrop throws away. Failure falls back
+// to the theme surface. The native call times out after 8 seconds.
 func captureHUDBackdrop(display mygo.Display, x, y int) *image.RGBA {
+	left, top, width, height, ok := hudCaptureRect(display, x, y)
+	if !ok {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	img, err := capture.Display(ctx, uint32(display.ID))
+	img, err := capture.DisplayRect(ctx, uint32(display.ID), left, top, width, height)
 	if err != nil {
 		log.Printf("HUD backdrop capture failed: display=%d bounds=%+v err=%v", display.ID, display.Bounds, err)
 		return nil
 	}
-	backdrop := cropHUDBackdrop(img, display, x, y)
-	if backdrop == nil {
-		log.Printf("HUD backdrop crop empty: image=%v display=%+v at=%d,%d", img.Bounds(), display.Bounds, x, y)
-	}
-	return backdrop
+	return img
 }
 
-func cropHUDBackdrop(img *image.RGBA, display mygo.Display, x, y int) *image.RGBA {
-	if img == nil || display.Bounds.Width <= 0 || display.Bounds.Height <= 0 {
-		return nil
+func hudCaptureRect(display mygo.Display, x, y int) (left, top, width, height float64, ok bool) {
+	if display.Bounds.Width <= 0 || display.Bounds.Height <= 0 {
+		return 0, 0, 0, 0, false
 	}
-	scale := display.ScaleFactor
-	if scale <= 0 {
-		scale = float64(img.Bounds().Dx()) / float64(display.Bounds.Width)
+	left = float64(x - display.Bounds.X)
+	top = float64(y - display.Bounds.Y)
+	right := left + recordingHUDWidth
+	bottom := top + recordingHUDHeight
+	maxW := float64(display.Bounds.Width)
+	maxH := float64(display.Bounds.Height)
+	if left < 0 {
+		left = 0
 	}
-	left := float64(x-display.Bounds.X) * scale
-	top := float64(y-display.Bounds.Y) * scale
-	right := left + float64(recordingHUDWidth)*scale
-	bottom := top + float64(recordingHUDHeight)*scale
-	rect := image.Rect(int(math.Round(left)), int(math.Round(top)), int(math.Round(right)), int(math.Round(bottom))).Intersect(img.Bounds())
-	if rect.Empty() {
-		return nil
+	if top < 0 {
+		top = 0
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
-	draw.Draw(dst, dst.Bounds(), img, rect.Min, draw.Src)
-	return dst
+	if right > maxW {
+		right = maxW
+	}
+	if bottom > maxH {
+		bottom = maxH
+	}
+	width, height = right-left, bottom-top
+	if width < 1 || height < 1 {
+		return 0, 0, 0, 0, false
+	}
+	return left, top, width, height, true
 }
 
 func formatElapsed(d time.Duration) string {

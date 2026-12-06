@@ -227,7 +227,7 @@ MSFrame ms_capture_window(uint32_t window_id) {
     }
 }
 
-MSFrame ms_capture(uint32_t display_id) {
+static MSFrame ms_capture_display(uint32_t display_id, bool partial, double x, double y, double width, double height) {
     @autoreleasepool {
         MSFrame out = {0};
         if (@available(macOS 14.0, *)) {
@@ -257,8 +257,14 @@ MSFrame ms_capture(uint32_t display_id) {
                 }
                 SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:excluded];
                 SCStreamConfiguration *config = [SCStreamConfiguration new];
-                config.width = (size_t)llround(filter.contentRect.size.width * filter.pointPixelScale);
-                config.height = (size_t)llround(filter.contentRect.size.height * filter.pointPixelScale);
+                if (partial) {
+                    config.sourceRect = CGRectMake(x, y, width, height);
+                    config.width = (size_t)llround(width * filter.pointPixelScale);
+                    config.height = (size_t)llround(height * filter.pointPixelScale);
+                } else {
+                    config.width = (size_t)llround(filter.contentRect.size.width * filter.pointPixelScale);
+                    config.height = (size_t)llround(filter.contentRect.size.height * filter.pointPixelScale);
+                }
                 config.showsCursor = NO;
                 config.capturesAudio = NO;
                 CFAbsoluteTime captureStarted = CFAbsoluteTimeGetCurrent();
@@ -285,6 +291,14 @@ MSFrame ms_capture(uint32_t display_id) {
         }
         out.error = strdup("需要 macOS 14 或更高版本"); return out;
     }
+}
+
+MSFrame ms_capture(uint32_t display_id) {
+    return ms_capture_display(display_id, false, 0, 0, 0, 0);
+}
+
+MSFrame ms_capture_rect(uint32_t display_id, double x, double y, double width, double height) {
+    return ms_capture_display(display_id, true, x, y, width, height);
 }
 
 void ms_free_frame(MSFrame frame) { free(frame.pixels); free(frame.error); }

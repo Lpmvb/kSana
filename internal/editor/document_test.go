@@ -2,9 +2,11 @@ package editor
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"testing"
 )
 
@@ -98,6 +100,132 @@ func BenchmarkCrop4K(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(1200 * 800 * 4)
 	b.ResetTimer()
+	for b.Loop() {
+		if _, err := d.Render(nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkLine(b *testing.B) {
+	img := image.NewRGBA(image.Rect(0, 0, 3840, 2160))
+	ink := color.RGBA{255, 64, 77, 255}
+	b.Run("Diagonal4K", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			line(img, Point{0, 0}, Point{3840, 2160}, 3, ink)
+		}
+	})
+	b.Run("Horizontal4K", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			line(img, Point{0, 1080}, Point{3840, 1080}, 3, ink)
+		}
+	})
+	b.Run("Pencil512", func(b *testing.B) {
+		points := make([]Point, 512)
+		for i := range points {
+			points[i] = Point{X: 3840 * float64(i) / 511, Y: 1080 + 80*math.Sin(float64(i)*0.06)}
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			for i := 1; i < len(points); i++ {
+				line(img, points[i-1], points[i], 3, ink)
+			}
+		}
+	})
+}
+
+func TestLineMatchesFullBox(t *testing.T) {
+	ink := color.RGBA{R: 255, G: 64, B: 77, A: 180}
+	opaque := color.RGBA{R: 0, G: 0, B: 255, A: 255}
+	cases := []struct {
+		name   string
+		a, b   Point
+		w      float64
+		ink    color.RGBA
+		bounds image.Rectangle
+	}{
+		{"short diagonal", Point{2, 2}, Point{70, 40}, 3, ink, image.Rect(0, 0, 80, 60)},
+		{"horizontal", Point{2, 30}, Point{70, 30}, 5, opaque, image.Rect(0, 0, 80, 60)},
+		{"vertical", Point{10, 2}, Point{10, 50}, 4, ink, image.Rect(0, 0, 80, 60)},
+		{"point", Point{40, 30}, Point{40, 30}, 6, opaque, image.Rect(0, 0, 80, 60)},
+		{"clipped", Point{-20, -10}, Point{90, 70}, 3, ink, image.Rect(0, 0, 80, 60)},
+		{"long diagonal", Point{0, 0}, Point{399, 299}, 4, ink, image.Rect(0, 0, 400, 300)},
+		{"shallow", Point{1.5, 2.25}, Point{380.2, 10.7}, 2.5, opaque, image.Rect(0, 0, 400, 300)},
+		{"steep", Point{5, 5}, Point{15, 250}, 8, ink, image.Rect(0, 0, 400, 300)},
+		{"fat stub", Point{200, 150}, Point{210, 160}, 40, opaque, image.Rect(0, 0, 400, 300)},
+		{"reverse", Point{370, 280}, Point{12, 8}, 3, ink, image.Rect(0, 0, 400, 300)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := patterned(tc.bounds)
+			want := patterned(tc.bounds)
+			line(got, tc.a, tc.b, tc.w, tc.ink)
+			referenceLine(want, tc.a, tc.b, tc.w, tc.ink)
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Fatal(firstPixelDiff(got, want))
+			}
+		})
+	}
+}
+
+func patterned(bounds image.Rectangle) *image.RGBA {
+	img := image.NewRGBA(bounds)
+	for i := range img.Pix {
+		img.Pix[i] = uint8(i*17 + 3)
+	}
+	return img
+}
+
+func firstPixelDiff(got, want *image.RGBA) string {
+	b := got.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			g, w := got.RGBAAt(x, y), want.RGBAAt(x, y)
+			if g != w {
+				return fmt.Sprintf("pixel %d,%d got %v want %v", x, y, g, w)
+			}
+		}
+	}
+	return "pixel buffers differ"
+}
+
+// referenceLine is the previous bounding-box rasterizer, kept so a faster
+// span fill cannot change exported pixels.
+func referenceLine(img *image.RGBA, a, b Point, width float64, c color.RGBA) {
+	r := width / 2
+	bounds := image.Rect(int(math.Floor(math.Min(a.X, b.X)-r-1)), int(math.Floor(math.Min(a.Y, b.Y)-r-1)),
+		int(math.Ceil(math.Max(a.X, b.X)+r+1)), int(math.Ceil(math.Max(a.Y, b.Y)+r+1))).Intersect(img.Bounds())
+	vx, vy := b.X-a.X, b.Y-a.Y
+	l2 := vx*vx + vy*vy
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			px, py := float64(x)+0.5, float64(y)+0.5
+			t := float64(0)
+			if l2 > 0 {
+				t = max(0, min(1, ((px-a.X)*vx+(py-a.Y)*vy)/l2))
+			}
+			alpha := max(0, min(1, r+0.5-math.Hypot(px-(a.X+t*vx), py-(a.Y+t*vy)))) * float64(c.A) / 255
+			if alpha == 0 {
+				continue
+			}
+			i := img.PixOffset(x, y)
+			for k, v := range []uint8{c.R, c.G, c.B} {
+				img.Pix[i+k] = uint8(float64(v)*alpha + float64(img.Pix[i+k])*(1-alpha) + 0.5)
+			}
+			img.Pix[i+3] = 255
+		}
+	}
+}
+
+func BenchmarkRenderDiagonalArrow4K(b *testing.B) {
+	d := Document{
+		Image: image.NewRGBA(image.Rect(0, 0, 3840, 2160)), Width: 3840, Height: 2160,
+		Selection: Rect{W: 3840, H: 2160},
+		Marks:     []Mark{{Tool: Arrow, A: Point{80, 80}, B: Point{3760, 2080}, Width: 4}},
+	}
+	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := d.Render(nil); err != nil {
 			b.Fatal(err)

@@ -104,6 +104,17 @@ func CaptureWindow(ctx context.Context, id uint32) (*image.RGBA, error) {
 	return frameImage(ctx, frame, "window capture")
 }
 
+// DisplayRect captures one rectangle of a display. x, y, width and height
+// are points relative to that display's top left.
+func DisplayRect(ctx context.Context, id uint32, x, y, width, height float64) (*image.RGBA, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	frame := C.ms_capture_rect(C.uint32_t(id), C.double(x), C.double(y), C.double(width), C.double(height))
+	defer C.ms_free_frame(frame)
+	return frameImage(ctx, frame, "capture-rect")
+}
+
 func frameImage(ctx context.Context, frame C.MSFrame, label string) (*image.RGBA, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
