@@ -59,7 +59,7 @@
     bash scripts/build.sh
     open dist/kSana.app
 
-应用图标及菜单栏单色图标已内置。需要重新生成品牌资源时，安装 Python Pillow 后运行 `python3 scripts/brand.py`，再运行 `iconutil -c icns packaging/brand/kSana.iconset -o packaging/brand/kSana.icns`。菜单栏图标使用 macOS 模板图像，自动适配明暗外观。
+应用图标及菜单栏单色图标已内置（`packaging/brand/kSana.icns`、托盘 `tray.png`）。需要重做图标时用 `python3 scripts/brand.py` 生成 iconset，再 `iconutil -c icns` 写出 icns。菜单栏图标使用 macOS 模板图像，自动适配明暗外观。
 
 应用本身无需安装 Go。截图模块使用一层小型 Objective-C/cgo 桥接，调用系统的 SCScreenshotManager；MyGo 本身仍为原生 UI，不启动 WebView。当前包是本地 ad-hoc 签名，面向外部分发还需开发者签名与公证。
 
@@ -104,11 +104,7 @@
     dist/kSana.app/Contents/MacOS/kSana --demo
     dist/kSana.app/Contents/MacOS/kSana --editor-demo
 
-本次实测数据和验证边界见 [TESTING.md](TESTING.md)，录屏性能数字见 [PERFORMANCE.md](PERFORMANCE.md)。
-
-编辑器的路径缓存、棋盘格遮挡剔除和拖动分配优化记录见 [PERFORMANCE.md](PERFORMANCE.md)。
-
-界面和键盘交互参考 Apple Human Interface Guidelines 调整，见 [INTERFACE.md](INTERFACE.md)。⌘, 打开设置，⌘+/⌘− 缩放，⌘0 恢复实际大小。
+录屏验收与边界见 [specs/screen-recording.md](specs/screen-recording.md)。⌘, 打开设置，⌘+/⌘− 缩放，⌘0 恢复实际大小。
 
 截图浮层使用真正的无边框、非激活 NSPanel，位于菜单栏上方，覆盖显示器完整边界，避免 AppKit 把冻结画面挤到菜单栏下方。原生回归验证无需截图权限：
 

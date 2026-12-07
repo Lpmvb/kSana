@@ -87,7 +87,7 @@ Alternate paths: 倒计时点击“取消” → 关闭 HUD，不产生文件；
 | 通知 | Failed | “录屏保存失败”+ 原因 | AC4, AC7 |
 
 **Copy**: 菜单“录制全屏”“录制区域…”“停止录屏”；HUD“秒后开始录屏”“正在开始录屏…”“正在录制 · 点击停止并保存”“正在保存…”“录屏未保存”“关闭”；框选“拖动选择录制区域”“松开鼠标开始录制 · Esc 取消 · 只录制选区内画面”“录制全屏”“取消”；设置“保存与录屏”“录制系统声音”“不含麦克风”。
-**Mock**: `specs/screen-recording.mock.html`（2026-11-13），状态截图 `specs/screen-recording/mock-*.png`。实现 HUD 为 280×52、圆角 28（高度、圆角、`hintMaterial`、内边距和按钮都复用框选提示；宽度按 HUD 内容收紧到 280，不照搬底部提示的 620 宽；mock 的 248×64/圆角 16 是早期紧凑稿），位置取目标显示器工作区右上角，避开菜单栏。根据 2026-11-13 反馈，实现改用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景，再用主题文字和默认按钮；深色 mock 仅保留为对比稿。以实现态截图 `specs/screen-recording/impl-hud-*.png`、`impl-hud-recording-real.png` 和 `impl-settings.png` 为准。
+**Visual**: 实现 HUD 为 280×52、圆角 28（高度、圆角、`hintMaterial`、内边距和按钮都复用框选提示；宽度按 HUD 内容收紧到 280）。位置取目标显示器工作区右上角，避开菜单栏。使用与框选提示一致的 `glass.Glass` 材质：显示前同步采样 HUD 区域桌面作背景。可用 `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` 再生 HUD/选区截图。
 
 ### Technical
 **Data shape**:
@@ -162,7 +162,7 @@ Critique（2026-11-13，fresh-model review）:
 | S2 区域录制复用框选浮层 | AC2 | `overlay.go`, `app.go`, `recording.go`, tests | `go test ./internal/app -run Recording`, native region verify | main | 2 | ☑ |
 | S3 系统声音设置 + 音频轨校验 | AC3 | `settings.go`, `settings_test.go`, `recording.go`, verify flag | `go test ./internal/app`, `--verify-record --record-audio` | main | 3 | ☑ |
 | S4 失败/退出/显示器变化 + 通知 | AC4, AC7 | `recording.go`, `app.go`, `menus.go`, `verify.go` | unit tests, manual quit/display test | main | 4 | ☑ |
-| S5 文档、视觉对比、最终验证 | AC8, all | `README.md`, `TESTING.md`, `INTERFACE.md`, `PERFORMANCE.md`, `packaging/Info.plist` | full suite + native commands + screenshots | main | 5 | ☑ |
+| S5 文档、视觉对比、最终验证 | AC8, all | `README.md`, `specs/screen-recording.md`, `packaging/Info.plist` | full suite + native commands + screenshots | main | 5 | ☑ |
 
 **Evidence (2026-11-13)**
 | Check | Command | Result |
@@ -175,10 +175,8 @@ Critique（2026-11-13，fresh-model review）:
 | Real region drag | `--record-region` + synthetic drag | 826×654 pt → 1652×1308, 4 s, 806 KB |
 | Esc cancel | `--record-region` + synthetic Esc | overlay closed, no `RECORDING START`, no file |
 | Quit finalize | SIGTERM during `--record` | 1 s clip, 2.0 MB, no crash |
-| HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | `specs/screen-recording/impl-hud-*.png`, `impl-region-selection.png`; actual `impl-hud-recording-real.png` |
+| HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | writes HUD/selection PNGs under `artifacts/` |
 | 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording-final.mp4` | 11.3 s / 51 frames, 125 KB, app CPU 168 ms, max RSS 215 MiB (single sample, static desktop) |
-
-Detailed evidence and boundaries: [TESTING.md](../TESTING.md#2026-11-13-录屏).
 
 **Ship plan**: build `dist/kSana.app`; run `--smoke-test`, `--verify-window`, `--verify-editor`, `--verify-overlay`, `--verify-record` (video and audio); create a PR from `feat/screen-recording`; attach screenshots and the verification table. No deploy.
 **Rollback plan**: `git revert` the merge commit, rebuild `dist/kSana.app`; recordings already on disk stay. If recording regresses screenshots, revert the recording commits and keep the screenshot baseline.
