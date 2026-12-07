@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/editor"
 )
@@ -43,10 +44,13 @@ type shotEditor struct {
 	viewW, viewH                             float64
 	onExport                                 func(bool)
 	onCopyText                               func(string)
-	textEditing                              bool
 	onPin                                    func(bool)
 	onRetake                                 func()
 	onClose                                  func()
+	uiRev                                    *ui.Signal[int]
+	textSig                                  *ui.Signal[string]
+	canvas                                   ui.Element
+	winW, winH                               float64
 }
 
 func newShotEditor(doc *editor.Document) *shotEditor {
@@ -54,93 +58,191 @@ func newShotEditor(doc *editor.Document) *shotEditor {
 		fit: true, zoom: 1, selected: -1, sample: color.RGBA{0, 0, 0, 255}, text: "文字", status: ""}
 }
 
-func (e *shotEditor) view(c *ui.Context) {
-	prepareGlass(c)
-	if e.onStateChanged != nil {
-		defer e.onStateChanged()
-	}
-	t := c.Theme()
-	cw, ch := c.Size()
-	e.viewW = float64(cw)
-	e.viewH = float64(ch) - editorToolbarHeight - editorFooterHeight
+func (e *shotEditor) view() {
+	c := ui.Current()
+	prepareGlass()
+	e.uiRev = ui.NewSignal(0)
+	e.textSig = ui.NewSignal(e.text)
+	ui.Watch(e.textSig.Get, func(v, _ string) { e.text = v })
+	size := c.Size()
+	e.syncViewSize(float64(size.Peek().Width), float64(size.Peek().Height))
+	e.registerShortcuts()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(0)).Children(func() {
+		e.toolbar()
+		ui.Show(func() bool { e.uiRev.Get(); return e.optionsVisible() }, func() { e.optionsBar() })
+		e.canvas = e.editorCanvas()
+		e.footer()
+	})
+	ui.Effect(func() {
+		sz := size.Get()
+		e.syncViewSize(float64(sz.Width), float64(sz.Height))
+		e.repaint()
+	})
+}
+
+func (e *shotEditor) syncViewSize(w, h float64) {
+	e.winW, e.winH = w, h
+	e.viewW = w
+	e.viewH = h - editorToolbarHeight - editorFooterHeight
 	if e.optionsVisible() {
 		e.viewH -= editorOptionsHeight
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyC) && e.onExport != nil && !e.busy {
-		e.onExport(false)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyS) && e.onExport != nil && !e.busy {
-		e.onExport(true)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyZ) && !e.busy {
-		e.undo()
-	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) && !e.busy {
-		e.redo()
-	}
-	if (c.Shortcut(ui.Cmd, ui.KeyW) || c.Shortcut(0, ui.KeyEscape)) && e.onClose != nil {
-		e.onClose()
+}
+
+func (e *shotEditor) relayout() {
+	if e.winW == 0 && e.winH == 0 {
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyMinus) {
-		e.setZoom(1 / 1.25)
+	e.syncViewSize(e.winW, e.winH)
+}
+
+func (e *shotEditor) repaint() {
+	if e.canvas.Valid() {
+		e.canvas.Repaint()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
-		e.setZoom(1.25)
+}
+
+// publish refreshes chrome bound to uiRev and repaints the canvas.
+// Tests that assign fields after the view is mounted call it before the next frame.
+func (e *shotEditor) publish() {
+	if e.textSig != nil && e.textSig.Peek() != e.text {
+		e.textSig.Set(e.text)
 	}
-	if c.Shortcut(ui.Cmd, ui.Key0) {
+	if e.uiRev != nil {
+		e.uiRev.Update(func(n int) int { return n + 1 })
+	}
+	e.repaint()
+}
+
+func (e *shotEditor) changed() {
+	e.relayout()
+	e.publish()
+	if e.onStateChanged != nil {
+		e.onStateChanged()
+	}
+}
+
+func (e *shotEditor) registerShortcuts() {
+	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
+		if e.busy || e.onExport == nil {
+			return
+		}
+		e.onExport(false)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		if e.busy || e.onExport == nil {
+			return
+		}
+		e.onExport(true)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+		if !e.busy {
+			e.undo()
+		}
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
+		if !e.busy {
+			e.redo()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
+		if e.onClose != nil {
+			e.onClose()
+		}
+	})
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if e.onClose != nil {
+			e.onClose()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { e.setZoom(1 / 1.25) })
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { e.setZoom(1.25) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() { e.setZoom(1.25) })
+	ui.Shortcut(ui.Cmd, ui.Key0, func() {
 		e.zoom = 1
 		e.fit = false
 		e.pan = editor.Point{}
-	}
-	if e.tool != editor.Text && !e.busy {
-		if c.Shortcut(0, ui.KeyEnter) && e.onExport != nil && !e.busy {
-			e.onExport(false)
+		e.publish()
+	})
+	ui.Shortcut(0, ui.KeyEnter, func() {
+		if e.tool == editor.Text || e.busy || e.onExport == nil {
+			return
 		}
-		for _, s := range []struct {
-			k    ui.Key
-			tool editor.Tool
-		}{{ui.KeyV, editor.Select}, {ui.KeyA, editor.Arrow}, {ui.KeyT, editor.Text},
-			{ui.KeyR, editor.Rectangle}, {ui.KeyP, editor.Pencil}, {ui.KeyH, editor.Highlight}, {ui.KeyC, editor.Crop}, {ui.KeyI, editor.Picker}, {ui.KeyE, editor.Eraser}, {ui.KeyM, editor.Measure}} {
-			if c.Shortcut(0, s.k) {
-				e.selectTool(s.tool)
+		e.onExport(false)
+	})
+	for _, binding := range []struct {
+		k    ui.Key
+		tool editor.Tool
+	}{{ui.KeyV, editor.Select}, {ui.KeyA, editor.Arrow}, {ui.KeyT, editor.Text},
+		{ui.KeyR, editor.Rectangle}, {ui.KeyP, editor.Pencil}, {ui.KeyH, editor.Highlight}, {ui.KeyC, editor.Crop}, {ui.KeyI, editor.Picker}, {ui.KeyE, editor.Eraser}, {ui.KeyM, editor.Measure}} {
+		binding := binding
+		ui.Shortcut(0, binding.k, func() {
+			if e.tool == editor.Text || e.busy {
+				return
 			}
-		}
-
-		if c.Shortcut(0, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete) {
+			e.selectTool(binding.tool)
+		})
+	}
+	ui.Shortcut(0, ui.KeyBackspace, func() {
+		if e.tool != editor.Text && !e.busy {
 			e.deleteSelected()
 		}
-	}
-	ui.Column(c).Fill().Gap(0).Children(func() {
-		e.textEditing = false
-		e.toolbar(c)
-		if e.optionsVisible() {
-			e.optionsBar(c)
+	})
+	ui.Shortcut(0, ui.KeyDelete, func() {
+		if e.tool != editor.Text && !e.busy {
+			e.deleteSelected()
 		}
-		area := ui.Box(c.Key("editor-canvas")).Grow(1).WidthPercent(100).Label("编辑画布").HandleInput(e.handleEditCommand).AutoFocus().Cursor(ui.CursorCrosshair)
-		if e.tool == editor.Select {
-			area.Cursor(ui.CursorGrab)
+	})
+}
+
+func (e *shotEditor) docPoint(x, y float32) (editor.Point, float64) {
+	dest, z := e.camera(e.viewW, e.viewH)
+	return editor.Point{X: (float64(x)-dest.X)/z + e.doc.Selection.X, Y: (float64(y)-dest.Y)/z + e.doc.Selection.Y}, z
+}
+
+func (e *shotEditor) editorCanvas() ui.Element {
+	area := ui.Box().Key("editor-canvas").Label("编辑画布").AutoFocus().Style(
+		style.Grow(1), style.Width(style.Percent(100)),
+		style.Cursor(func() style.CursorShape {
+			e.uiRev.Get()
+			if e.tool == editor.Select {
+				return style.CursorGrab
+			}
+			return style.CursorCrosshair
+		}),
+	)
+	over := false
+	area.OnHover(func(in bool) { over = in })
+	area.OnPointerMove(func(x, y float32) {
+		if e.dragging {
+			return
 		}
-		x, y, over := area.PointerPosition()
-		_, _, held := area.Dragged()
-		// Previous layout is stable during input; on resize, use the new
-		// view's size rather than retaining a stale transform.
-		cw, ch := c.Size()
-		e.viewW = float64(cw)
-		e.viewH = float64(ch) - editorToolbarHeight - editorFooterHeight
-		if e.optionsVisible() {
-			e.viewH -= editorOptionsHeight
-		}
-		dest, z := e.camera(e.viewW, e.viewH)
-		point := editor.Point{X: (float64(x)-dest.X)/z + e.doc.Selection.X, Y: (float64(y)-dest.Y)/z + e.doc.Selection.Y}
+		point, _ := e.docPoint(x, y)
 		e.pointer = point
 		if over {
 			e.sampleAt(point)
+			e.publish()
 		}
-		e.input(point, held, over, z)
-		area.Draw(func(p *ui.Painter, r ui.Rect) { e.paintCanvas(p, r, t) })
-		e.footer(c)
 	})
+	area.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		point, z := e.docPoint(ev.X, ev.Y)
+		e.pointer = point
+		switch ev.Kind {
+		case ui.PointerPress:
+			e.sampleAt(point)
+			e.input(point, true, true, z)
+		case ui.PointerMove:
+			e.sampleAt(point)
+			e.input(point, true, true, z)
+		case ui.PointerRelease, ui.PointerCancel:
+			e.input(point, false, over, z)
+		}
+	})
+	area.Draw(func(p *ui.Painter, r ui.Rect) { e.paintCanvas(p, r, p.Theme()) })
+	return area
 }
 
 func (e *shotEditor) camera(w, h float64) (editor.Rect, float64) {
@@ -157,6 +259,7 @@ func (e *shotEditor) setZoom(factor float64) {
 	_, z := e.camera(e.viewW, e.viewH)
 	e.zoom = max(0.1, min(8, z*factor))
 	e.fit = false
+	e.publish()
 }
 func (e *shotEditor) undo() {
 	if !e.history.Undo(e.doc) {
@@ -166,6 +269,7 @@ func (e *shotEditor) undo() {
 	e.status = "已撤销"
 	e.pngSize.invalidate()
 	e.statusError = false
+	e.changed()
 }
 func (e *shotEditor) redo() {
 	if !e.history.Redo(e.doc) {
@@ -175,6 +279,7 @@ func (e *shotEditor) redo() {
 	e.status = "已重做"
 	e.pngSize.invalidate()
 	e.statusError = false
+	e.changed()
 }
 func (e *shotEditor) deleteSelected() {
 	if e.selected < 0 || e.selected >= len(e.doc.Marks) {
@@ -187,6 +292,7 @@ func (e *shotEditor) deleteSelected() {
 	e.status = "已删除标注"
 	e.pngSize.invalidate()
 	e.statusError = false
+	e.changed()
 }
 func (e *shotEditor) sampleHex() string {
 	return fmt.Sprintf("#%02X%02X%02X", e.sample.R, e.sample.G, e.sample.B)
@@ -203,6 +309,7 @@ func (e *shotEditor) sampleAt(p editor.Point) {
 }
 
 func (e *shotEditor) input(point editor.Point, held, over bool, z float64) {
+	defer e.changed()
 	if e.busy {
 		return
 	}
@@ -349,7 +456,7 @@ func (e *shotEditor) paintCanvas(p *ui.Painter, r ui.Rect, t *ui.Theme) {
 		if e.draft != nil {
 			if e.draft.Tool == editor.Crop {
 				a, b := mapPoint(e.draft.A), mapPoint(e.draft.B)
-				p.Stroke(uiRect(editor.Between(a, b)), t.Accent, 0, 1.5)
+				p.Border(uiRect(editor.Between(a, b)), t.Accent, 1.5, 0)
 			} else if e.draft.Tool == editor.Pencil {
 				e.paintPencil(p, *e.draft, &e.draftStroke, dest, z)
 			} else {
@@ -357,7 +464,7 @@ func (e *shotEditor) paintCanvas(p *ui.Painter, r ui.Rect, t *ui.Theme) {
 			}
 		}
 	})
-	p.Stroke(box, t.Border, 0, 1)
+	p.Border(box, t.Border, 1, 0)
 	if e.selected >= 0 && e.selected < len(e.doc.Marks) {
 		bounds := e.doc.Marks[e.selected].Bounds()
 		a := mapPoint(editor.Point{X: bounds.X, Y: bounds.Y})
@@ -383,18 +490,23 @@ func (e *shotEditor) styleTool() bool {
 	return false
 }
 
-func toolbarDivider(c *ui.Context) { ui.Box(c).Size(1, 22).Margin(0, 7).Background(c.Theme().Border) }
+func toolbarDivider() {
+	ui.Box().Style(style.Width(1), style.Height(22), style.Margin(0, 7), style.Background(style.Palette.Border))
+}
 
-func (e *shotEditor) toolbar(c *ui.Context) {
-	bar := c.TitleBar()
-	ui.Row(c.Key("editor-toolbar")).Role(ui.RoleToolbar).Label("截图工具栏").Height(editorToolbarHeight).Padding(0, 16, 0, max(82, bar.Left+12)).Gap(4).AlignItems(ui.Center).Background(chromeBackground(c)).DragWindow().Children(func() {
-		if e.iconButton(c, "undo", "撤销", "撤销 ⌘Z", false, e.history.CanUndo() && !e.busy) {
-			e.undo()
-		}
-		if e.iconButton(c, "redo", "重做", "重做 ⇧⌘Z", false, e.history.CanRedo() && !e.busy) {
-			e.redo()
-		}
-		toolbarDivider(c)
+func (e *shotEditor) toolbar() {
+	bar := ui.Current().TitleBar()
+	ui.Row().Key("editor-toolbar").Role(ui.RoleToolbar).Label("截图工具栏").DragWindow().Style(
+		style.Height(editorToolbarHeight), style.Gap(4), style.Align(style.Center),
+		style.Background(func() style.Color { return chromeBackground() }),
+		style.Padding(func() style.Edges {
+			b := bar.Get()
+			return style.Pad(0, 16, 0, max(float32(82), b.Left+12))
+		}),
+	).Children(func() {
+		e.iconButton("undo", "撤销", "撤销 ⌘Z", func() bool { return false }, func() bool { return e.history.CanUndo() && !e.busy }, e.undo)
+		e.iconButton("redo", "重做", "重做 ⇧⌘Z", func() bool { return false }, func() bool { return e.history.CanRedo() && !e.busy }, e.redo)
+		toolbarDivider()
 		for _, item := range []struct {
 			tool             editor.Tool
 			icon, label, key string
@@ -403,75 +515,120 @@ func (e *shotEditor) toolbar(c *ui.Context) {
 			{editor.Text, "text", "文字", "T"}, {editor.Measure, "measure", "尺寸标注", "M"}, {editor.Rectangle, "rect", "矩形", "R"},
 			{editor.Pencil, "pencil", "画笔", "P"}, {editor.Highlight, "highlight", "高亮", "H"},
 		} {
-			if e.iconButton(c, item.icon, item.label, item.label+" · "+item.key, e.tool == item.tool, !e.busy) {
-				e.selectTool(item.tool)
-			}
+			tool := item.tool
+			e.iconButton(item.icon, item.label, item.label+" · "+item.key, func() bool { return e.tool == tool }, func() bool { return !e.busy }, func() {
+				e.selectTool(tool)
+			})
 		}
-		if e.iconButton(c, "more", "更多", "遮挡、橡皮、取色与删除", e.more, !e.busy) {
+		e.iconButton("more", "更多", "遮挡、橡皮、取色与删除", func() bool { return e.more }, func() bool { return !e.busy }, func() {
 			e.more = !e.more
 			e.palette = false
-		}
-		ui.Spacer(c)
-		if e.iconButton(c, "pin", "置顶", "保持编辑窗口置顶", e.pinned) {
+			e.changed()
+		})
+		ui.Spacer()
+		e.iconButton("pin", "置顶", "保持编辑窗口置顶", func() bool { return e.pinned }, nil, func() {
 			e.pinned = !e.pinned
 			if e.onPin != nil {
 				e.onPin(e.pinned)
 			}
-		}
-		if e.iconButton(c, "refresh", "重新截图", "重新截图", false, !e.busy) && e.onRetake != nil {
-			e.onRetake()
-		}
-		toolbarDivider(c)
-		if e.iconButton(c, "save", "保存", "保存 PNG · ⌘S", false, !e.busy) && e.onExport != nil {
-			e.onExport(true)
-		}
-		ui.Box(c).Width(8)
-		label := "复制"
-		if e.busy {
-			label = "导出中…"
-		}
-		if ui.PrimaryButton(c.Key("copy-image"), label).HandleInput(e.handleEditCommand).Label("复制").Tooltip("复制图像并关闭 · ⌘C / Return").Height(32).Width(86).Radius(16).Disabled(e.busy).Clicked() && e.onExport != nil {
-			e.onExport(false)
-		}
+			e.publish()
+		})
+		e.iconButton("refresh", "重新截图", "重新截图", func() bool { return false }, func() bool { return !e.busy }, func() {
+			if e.onRetake != nil {
+				e.onRetake()
+			}
+		})
+		toolbarDivider()
+		e.iconButton("save", "保存", "保存 PNG · ⌘S", func() bool { return false }, func() bool { return !e.busy }, func() {
+			if e.onExport != nil {
+				e.onExport(true)
+			}
+		})
+		ui.Box().Style(style.Width(8))
+		ui.PrimaryButton(func() string {
+			e.uiRev.Get()
+			if e.busy {
+				return "导出中…"
+			}
+			return "复制"
+		}).Key("copy-image").Label("复制").Tooltip("复制图像并关闭 · ⌘C / Return").Style(style.Height(32), style.Width(86), style.Radius(16)).Disabled(func() bool {
+			e.uiRev.Get()
+			return e.busy
+		}).OnClick(func() {
+			if !e.busy && e.onExport != nil {
+				e.onExport(false)
+			}
+		})
 	})
 }
 
-func (e *shotEditor) footer(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c.Key("editor-status")).Height(editorFooterHeight).Padding(0, 16).Gap(8).AlignItems(ui.Center).Background(chromeBackground(c)).Children(func() {
-		ink := t.TextMuted
-		if e.statusError {
-			ink = t.Danger
-		}
-		message := e.status
-		if message == "" {
-			message = e.toolHint()
-		}
-		ui.Text(c, message).FontSize(12).TextColor(ink).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").Tooltip(message)
-		sample := ui.Color{R: e.sample.R, G: e.sample.G, B: e.sample.B, A: 255}
-		ui.Box(c).Size(14, 14).Radius(4).Background(sample).Border(1, t.Border)
-		if ui.Button(c.Key("copy-color"), e.sampleHex()).HandleInput(e.handleEditCommand).Label("复制颜色").Tooltip("复制取样颜色").Height(28).Width(84).Padding(4, 8).FontSize(12).Radius(14).Background(glassSurface(c)).Border(1, glassBorder(c)).Clicked() && e.onCopyText != nil {
-			e.copySampleColor()
-		}
-		ui.Textf(c, "%d × %d px", e.doc.CropBounds().Dx(), e.doc.CropBounds().Dy()).FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, e.pngSizeLabel()).Label("PNG 文件大小").Tooltip("PNG 文件大小，与保存时的编码一致").FontSize(12).TextColor(t.TextMuted)
-		toolbarDivider(c)
-		if e.iconButton(c, "minus", "缩小", "缩小 · ⌘−", false) {
-			e.setZoom(1 / 1.25)
-		}
-		_, z := e.camera(e.viewW, e.viewH)
-		if ui.Button(c.Key("actual-size"), fmt.Sprintf("%.0f%%", z*100)).HandleInput(e.handleEditCommand).Label("实际大小").Tooltip("实际大小 · ⌘0").Width(58).Height(28).Padding(4, 8).FontSize(12).Radius(14).Background(glassSurface(c)).Border(1, glassBorder(c)).Clicked() {
+func (e *shotEditor) footer() {
+	ui.Row().Key("editor-status").Style(
+		style.Height(editorFooterHeight), style.Padding(0, 16), style.Gap(8), style.Align(style.Center),
+		style.Background(func() style.Color { return chromeBackground() }),
+	).Children(func() {
+		ui.Text(func() string {
+			e.uiRev.Get()
+			if e.status != "" {
+				return e.status
+			}
+			return e.toolHint()
+		}).Style(
+			style.FontSize(12), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.Ellipsis("…"),
+			style.TextColor(func() style.Color {
+				e.uiRev.Get()
+				if e.statusError {
+					return style.Palette.Danger
+				}
+				return style.Palette.TextMuted
+			}),
+		).Tooltip(func() string {
+			e.uiRev.Get()
+			if e.status != "" {
+				return e.status
+			}
+			return e.toolHint()
+		})
+		ui.Box().Style(
+			style.Width(14), style.Height(14), style.Radius(4), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+			style.Background(func() style.Color {
+				e.uiRev.Get()
+				return style.RGB(e.sample.R, e.sample.G, e.sample.B)
+			}),
+		)
+		ui.Button(func() string { e.uiRev.Get(); return e.sampleHex() }).Key("copy-color").Label("复制颜色").Tooltip("复制取样颜色").Style(
+			style.Height(28), style.Width(84), style.Padding(4, 8), style.FontSize(12), style.Radius(14), style.BorderWidth(1),
+			style.Background(func() style.Color { return glassSurface() }),
+			style.BorderColor(func() style.Color { return glassBorder() }),
+		).OnClick(e.copySampleColor)
+		ui.Text(func() string {
+			e.uiRev.Get()
+			b := e.doc.CropBounds()
+			return fmt.Sprintf("%d × %d px", b.Dx(), b.Dy())
+		}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Text(func() string { e.uiRev.Get(); return e.pngSizeLabel() }).Label("PNG 文件大小").Tooltip("PNG 文件大小，与保存时的编码一致").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		toolbarDivider()
+		e.iconButton("minus", "缩小", "缩小 · ⌘−", func() bool { return false }, nil, func() { e.setZoom(1 / 1.25) })
+		ui.Button(func() string {
+			e.uiRev.Get()
+			_, z := e.camera(e.viewW, e.viewH)
+			return fmt.Sprintf("%.0f%%", z*100)
+		}).Key("actual-size").Label("实际大小").Tooltip("实际大小 · ⌘0").Style(
+			style.Width(58), style.Height(28), style.Padding(4, 8), style.FontSize(12), style.Radius(14), style.BorderWidth(1),
+			style.Background(func() style.Color { return glassSurface() }),
+			style.BorderColor(func() style.Color { return glassBorder() }),
+		).OnClick(func() {
 			e.zoom = 1
 			e.fit = false
 			e.pan = editor.Point{}
-		}
-		if e.iconButton(c, "plus", "放大", "放大 · ⌘+", false) {
-			e.setZoom(1.25)
-		}
-		if e.iconButton(c, "fit", "适应窗口", "适应窗口", e.fit) {
+			e.publish()
+		})
+		e.iconButton("plus", "放大", "放大 · ⌘+", func() bool { return false }, nil, func() { e.setZoom(1.25) })
+		e.iconButton("fit", "适应窗口", "适应窗口", func() bool { return e.fit }, nil, func() {
 			e.fit = true
 			e.pan = editor.Point{}
-		}
+			e.publish()
+		})
 	})
 }
 
@@ -482,29 +639,7 @@ func (e *shotEditor) copySampleColor() {
 	e.onCopyText(e.sampleHex())
 	e.statusError = false
 	e.status = "已复制颜色 " + e.sampleHex()
-}
-
-func (e *shotEditor) handleEditCommand(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputCommand || e.textEditing {
-		return false
-	}
-	switch ev.Text {
-	case "copy":
-		if !e.busy && e.onExport != nil {
-			e.onExport(false)
-		}
-	case "undo":
-		if !e.busy && e.history.CanUndo() {
-			e.undo()
-		}
-	case "redo":
-		if !e.busy && e.history.CanRedo() {
-			e.redo()
-		}
-	default:
-		return false
-	}
-	return true
+	e.publish()
 }
 
 func (e *shotEditor) selectTool(tool editor.Tool) {
@@ -512,6 +647,7 @@ func (e *shotEditor) selectTool(tool editor.Tool) {
 	e.selected = -1
 	e.status = ""
 	e.statusError = false
+	e.changed()
 }
 
 func (e *shotEditor) toolHint() string {

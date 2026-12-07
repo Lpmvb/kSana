@@ -7,6 +7,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/editor"
 )
@@ -15,10 +16,11 @@ func TestCachedPencilMatchesCameraAndEdits(t *testing.T) {
 	e := benchmarkEditor(1, 64)
 	var cache strokeCache
 	var cached bool
+	var box ui.Element
 	zoom := float64(1)
 	dest := editor.Rect{X: 20, Y: 30}
-	render := func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+	render := func() {
+		box = ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			m := e.doc.Marks[0]
 			if cached {
 				e.paintPencil(p, m, &cache, dest, zoom)
@@ -37,10 +39,12 @@ func TestCachedPencilMatchesCameraAndEdits(t *testing.T) {
 	compare := func(label string) {
 		t.Helper()
 		cached = false
+		box.Repaint()
 		tt.Frame()
 		want := image.NewRGBA(tt.Image().Bounds())
 		copy(want.Pix, tt.Image().Pix)
 		cached = true
+		box.Repaint()
 		tt.Frame()
 		got := tt.Image()
 		var errorSum int
@@ -84,8 +88,9 @@ func TestCachedPencilMatchesCameraAndEdits(t *testing.T) {
 
 func TestCheckerCacheMatchesThemeResizeAndScale(t *testing.T) {
 	var cache checkerCache
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) { cache.paint(p, r, c.Theme().Dark, ui.Rect{}) })
+	var box ui.Element
+	tt := ui.NewTester(func() {
+		box = ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) { cache.paint(p, r, p.Theme().Dark, ui.Rect{}) })
 	}, 137, 79)
 	for _, dark := range []bool{false, true, false} {
 		tt.SetDark(dark)
@@ -111,12 +116,13 @@ func TestCheckerCacheMatchesThemeResizeAndScale(t *testing.T) {
 			}
 		}
 	}
-	tt.SetSize(193, 101)
+	tt.Resize(193, 101)
+	box.Repaint()
 	tt.Frame()
 	if cache.width != 193 {
 		t.Fatal("checker cache did not resize")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("cached canvas requests idle frames")
 	}
 }
@@ -126,8 +132,9 @@ func TestCheckerOcclusionPreservesPixels(t *testing.T) {
 	if !e.opaque {
 		t.Fatal("opaque screenshot not detected")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) { e.paintCanvas(p, r, c.Theme()) })
+	var box ui.Element
+	tt := ui.NewTester(func() {
+		box = ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) { e.paintCanvas(p, r, p.Theme()) })
 	}, 823, 517)
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
@@ -138,9 +145,11 @@ func TestCheckerOcclusionPreservesPixels(t *testing.T) {
 				e.zoom = zoom
 				e.pan = editor.Point{X: 13.25, Y: -8.5}
 				e.opaque = false
+				box.Repaint()
 				tt.Frame()
 				want := append([]byte(nil), tt.Image().Pix...)
 				e.opaque = true
+				box.Repaint()
 				tt.Frame()
 				got := tt.Image().Pix
 				for i, v := range want {

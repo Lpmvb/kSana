@@ -15,7 +15,11 @@ func (a *App) installApplicationMenu() {
 			if e == nil || e.win != w || e.busy {
 				return
 			}
-			e.win.Update(func() { fn(e) })
+			e.win.Update(func() {
+				fn(e)
+				e.relayout()
+				e.publish()
+			})
 		}}
 		a.menuItems[id] = item
 		return item

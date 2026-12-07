@@ -27,7 +27,7 @@ func (a *App) setWindowMode(on bool) {
 	}
 	for _, o := range a.overlays {
 		o.applyWindowMode(on, windows, err)
-		o.win.Update(func() {})
+		o.win.Update(func() { o.syncHover() })
 	}
 }
 
@@ -38,7 +38,7 @@ func (a *App) captureWindow(o *overlay, win capture.Window) {
 	a.exporting = true
 	o.windowBusy = true
 	o.windowError = ""
-	o.win.Update(func() {})
+	o.win.Update(func() { o.syncHover() })
 	ctx := o.sessionCtx
 	if ctx == nil {
 		ctx = context.Background()
@@ -56,7 +56,7 @@ func (a *App) captureWindow(o *overlay, win capture.Window) {
 			o.windowBusy = false
 			if err != nil {
 				o.windowError = err.Error()
-				o.win.Update(func() {})
+				o.win.Update(func() { o.syncHover() })
 				return
 			}
 			doc := windowDocument(win, img)

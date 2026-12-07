@@ -95,7 +95,7 @@ func (a *App) exportEditor(e *shotEditor, save bool) {
 	snapshot := e.doc.Snapshot()
 	directory := a.config.Directory
 	e.status = "正在导出…"
-	e.win.Update(func() {})
+	e.win.Update(func() { e.publish() })
 	go func() {
 		began := time.Now()
 		var buf bytes.Buffer
@@ -127,7 +127,7 @@ func (a *App) exportEditor(e *shotEditor, save bool) {
 				} else {
 					e.status = message
 					e.statusError = err != nil
-					e.win.Update(func() {})
+					e.win.Update(func() { e.publish() })
 				}
 			}
 			if a.tray != nil {

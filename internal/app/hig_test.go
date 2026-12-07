@@ -13,7 +13,7 @@ func TestEditorToolbarFitsAndBusyActions(t *testing.T) {
 		e := testShotEditor()
 		exports := 0
 		e.onExport = func(bool) { exports++ }
-		tt := ui.NewTester(e.view, width, 700)
+		tt := ui.NewTester(e.view, float32(width), 700)
 		for _, label := range []string{"撤销", "重做", "选择", "更多", "保存", "复制", "缩小", "放大", "适应窗口"} {
 			r, ok := tt.Find(label)
 			if !ok || r.X < 0 || r.X+r.W > float32(width) || r.Y < 0 || r.Y+r.H > 700 {
@@ -22,14 +22,15 @@ func TestEditorToolbarFitsAndBusyActions(t *testing.T) {
 		}
 		// Disabled undo must not alter a new document.
 		r, _ := tt.Find("撤销")
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
 		if e.history.CanRedo() {
 			t.Fatal("disabled undo changed history")
 		}
 		e.busy = true
+		e.publish()
 		tt.Frame()
 		r, _ = tt.Find("复制")
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
 		tt.Key(ui.Cmd, ui.KeyC)
 		tt.Key(ui.Cmd, ui.KeyS)
 		tt.Key(0, ui.KeyEnter)
@@ -37,6 +38,7 @@ func TestEditorToolbarFitsAndBusyActions(t *testing.T) {
 			t.Fatal("busy editor exported again")
 		}
 		e.busy = false
+		e.publish()
 		tt.Frame()
 		if err := tt.Click("复制"); err != nil {
 			t.Fatal(err)
@@ -116,7 +118,7 @@ func TestTextCopyDoesNotExportImage(t *testing.T) {
 func TestShortcutRecorderKeyboardActivation(t *testing.T) {
 	value := "CmdOrCtrl+Shift+2"
 	r := shortcutRecorder{}
-	tt := ui.NewTester(func(c *ui.Context) { r.view(c, &value) }, 520, 100)
+	tt := ui.NewTester(func() { r.view(&value) }, 520, 100)
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("录入截图快捷键") {
 		t.Fatal("recorder not reachable by Tab")
@@ -152,7 +154,7 @@ func TestSettingsFormAndValidation(t *testing.T) {
 		a.status = status
 		tt.Frame()
 		before, _ := tt.Find("保存")
-		tt.Scroll(260, 224, 0, 1000)
+		tt.Scroll(pt(260, 224), 0, 1000)
 		after, _ := tt.Find("保存")
 		if before.Y != after.Y || after.Y+after.H > 426 {
 			t.Fatalf("normal status causes settings overflow: %q before=%+v after=%+v", status, before, after)
@@ -190,6 +192,7 @@ func TestNativeEditCommandsRespectFocus(t *testing.T) {
 	}
 	e.tool = editor.Text
 	e.text = "原生菜单文字复制"
+	e.publish()
 	tt.Frame()
 	if err := tt.Click("标注文字"); err != nil {
 		t.Fatal(err)

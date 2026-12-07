@@ -21,10 +21,10 @@ func testOverlay() *overlay {
 }
 
 func drag(tt *ui.Tester, x1, y1, x2, y2 float32) {
-	tt.Move(x1, y1)
-	tt.Press(x1, y1)
-	tt.Move(x2, y2)
-	tt.Release(x2, y2)
+	tt.MoveTo(pt(x1, y1))
+	tt.Press(pt(x1, y1), 0)
+	tt.MoveTo(pt(x2, y2))
+	tt.Release(pt(x2, y2))
 }
 
 func TestOverlaySelectionAnnotationUndoAndExport(t *testing.T) {
@@ -62,7 +62,7 @@ func TestOverlaySelectionAnnotationUndoAndExport(t *testing.T) {
 	if len(o.doc.Marks) != 2 || o.doc.Marks[1].Tool != editor.Redact {
 		t.Fatal("redaction failed")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("idle overlay continuously requests frames")
 	}
 	if dir := os.Getenv("KSANA_ARTIFACTS"); dir != "" {
@@ -100,7 +100,7 @@ func TestOverlayFullSelectionCancelAndBitmapReuse(t *testing.T) {
 		t.Fatal("select all failed")
 	}
 	for i := range 50 {
-		tt.Move(float32(200+i), 200)
+		tt.MoveTo(pt(float32(200+i), 200))
 	}
 	if o.bitmap != bitmap || pixels != &o.doc.Image.Pix[0] {
 		t.Fatal("pointer movement recreated screenshot or bitmap")

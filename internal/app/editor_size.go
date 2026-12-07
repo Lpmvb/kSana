@@ -42,8 +42,8 @@ func (e *shotEditor) finishPNGSize(result pngSizeResult) {
 	if e.closed {
 		return
 	}
-	if e.pngSize.complete(result) {
-		e.win.Update(func() {})
+	if e.pngSize.complete(result) && e.win != nil {
+		e.win.Update(func() { e.publish() })
 	}
 	e.refreshPNGSize()
 }

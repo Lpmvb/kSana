@@ -47,6 +47,8 @@ type App struct {
 	cancel                      context.CancelFunc
 	config                      settings
 	shortcut, directory, status string
+	dirSig                      *ui.Signal[string]
+	uiRev                       *ui.Signal[int]
 	exporting, quitting         bool
 	smokeErr                    error
 	smokeSamples                int
@@ -98,9 +100,18 @@ func (a *App) ready() {
 			e.PreventDefault()
 			a.panel.Hide()
 			a.shortcut, a.directory = a.config.Shortcut, a.config.Directory
+			a.panel.Update(func() {
+				if a.dirSig != nil && a.dirSig.Peek() != a.directory {
+					a.dirSig.Set(a.directory)
+				}
+				if a.shortcutRecorder.valueSig != nil && a.shortcutRecorder.valueSig.Peek() != a.shortcut {
+					a.shortcutRecorder.valueSig.Set(a.shortcut)
+				}
+				a.refreshSettings()
+			})
 		}
 	})
-	a.panel.OnFocus(func() { a.panel.Update(func() {}); a.syncApplicationMenu() })
+	a.panel.OnFocus(func() { a.panel.Update(func() { a.refreshSettings() }); a.syncApplicationMenu() })
 	a.panel.OnBlur(func() { a.shortcutRecorder.stop() })
 	a.shortcutRecorder.onBegin = func() {
 		mygo.GlobalShortcut.Unregister(a.config.Shortcut)
@@ -279,7 +290,7 @@ func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began 
 				if other != o {
 					other.doc.Selection = editor.Rect{}
 					other.doc.Marks = nil
-					other.win.Update(func() {})
+					other.win.Update(func() { other.publish() })
 				}
 			}
 		}

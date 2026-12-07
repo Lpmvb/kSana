@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,6 +12,9 @@ type shortcutRecorder struct {
 	recording      bool
 	hint           string
 	onBegin, onEnd func()
+	rec            *ui.Signal[bool]
+	hintSig        *ui.Signal[string]
+	valueSig       *ui.Signal[string]
 }
 
 func (r *shortcutRecorder) stop() {
@@ -19,75 +23,116 @@ func (r *shortcutRecorder) stop() {
 	}
 	r.recording = false
 	r.hint = ""
+	if r.rec != nil {
+		r.rec.Set(false)
+	}
+	if r.hintSig != nil {
+		r.hintSig.Set("")
+	}
 	if r.onEnd != nil {
 		r.onEnd()
 	}
 }
 
-func (r *shortcutRecorder) view(c *ui.Context, value *string) {
-	t := c.Theme()
-	box := ui.Box(c.Key("shortcut-recorder")).WidthPercent(100).Height(36).
-		Padding(8, 12).Background(t.Surface).Border(1, t.Border).Radius(7).
-		Focusable().Label("录入截图快捷键").Cursor(ui.CursorPointer).
-		HandleInput(func(ev ui.InputEvent) bool {
-			if !r.recording {
-				return false
+func (r *shortcutRecorder) bind(value *string) {
+	r.rec = ui.NewSignal(r.recording)
+	r.hintSig = ui.NewSignal(r.hint)
+	r.valueSig = ui.NewSignal(*value)
+	ui.Watch(r.valueSig.Get, func(v, _ string) { *value = v })
+}
+
+func (r *shortcutRecorder) begin() {
+	if r.recording {
+		return
+	}
+	r.recording = true
+	r.hint = ""
+	r.rec.Set(true)
+	r.hintSig.Set("")
+	if r.onBegin != nil {
+		r.onBegin()
+	}
+}
+
+func (r *shortcutRecorder) view(value *string) {
+	r.bind(value)
+	box := ui.Box().Key("shortcut-recorder").Style(
+		s.Width(s.Percent(100)), s.Height(36), s.Padding(8, 12),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(func() float32 {
+			if r.rec.Get() {
+				return 2
 			}
-			if ev.Kind == ui.InputText || ev.Kind == ui.InputCompose {
-				return true
+			return 1
+		}),
+		s.BorderColor(func() s.Color {
+			if r.rec.Get() {
+				return s.Palette.Accent
 			}
-			if ev.Kind != ui.InputKeyDown {
-				return false
-			}
-			if ev.Repeat {
-				return true
-			}
-			if ev.Key == ui.KeyEscape && ev.Mods == 0 {
-				r.stop()
-				return true
-			}
-			if ev.Key == ui.KeyTab && ev.Mods == 0 {
-				r.stop()
-				return false
-			}
-			key := ev.Key
-			if key == ui.KeyUnknown {
-				key = ev.PhysicalKey
-			}
-			if key == ui.KeyUnknown {
-				return true
-			} // Modifier-only presses.
-			combo, ok := recordedShortcut(ev.Mods, key)
-			if !ok {
-				r.hint = "请按含 ⌘、⌃ 或 ⌥ 的组合键，或 F1–F12"
-				return true
-			}
-			*value = combo
+			return s.Palette.Border
+		}),
+		s.Radius(7), s.Cursor(s.CursorPointer),
+	).Focusable().Label("录入截图快捷键")
+	box.OnClick(func() {
+		box.Focus()
+		r.begin()
+	})
+	box.OnPressOutside(func() {
+		if r.recording {
+			r.stop()
+		}
+	})
+	box.OnFocus(func(on bool) {
+		if !on && r.recording {
+			r.stop()
+		}
+	})
+	box.OnKey(func(ev ui.KeyEvent) bool {
+		if !r.recording {
+			return false
+		}
+		if ev.Repeat {
+			return true
+		}
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
 			r.stop()
 			return true
-		})
-	if box.Clicked() || box.Shortcut(0, ui.KeyEnter) || box.Shortcut(0, ui.KeySpace) {
-		box.Focus()
-		if !r.recording {
-			r.recording = true
-			r.hint = ""
-			if r.onBegin != nil {
-				r.onBegin()
-			}
 		}
-	}
-	if r.recording && (!box.Focused() || box.PressedOutside()) {
+		if ev.Key == ui.KeyTab && ev.Mods == 0 {
+			r.stop()
+			return false
+		}
+		key := ev.Key
+		if key == ui.KeyUnknown {
+			key = ev.Physical
+		}
+		if key == ui.KeyUnknown {
+			r.hint = "请按含 ⌘、⌃ 或 ⌥ 的组合键，或 F1–F12"
+			r.hintSig.Set(r.hint)
+			return true
+		}
+		combo, ok := recordedShortcut(ev.Mods, key)
+		if !ok {
+			r.hint = "请按含 ⌘、⌃ 或 ⌥ 的组合键，或 F1–F12"
+			r.hintSig.Set(r.hint)
+			return true
+		}
+		*value = combo
+		r.valueSig.Set(combo)
 		r.stop()
-	}
-	label := displayShortcut(*value) + "  · 点击修改"
-	if r.recording {
-		box.Border(2, t.Accent)
-		label = "请按下快捷键…  Esc 取消"
-		if r.hint != "" {
-			label = r.hint
-		}
-	}
-	box.Children(func() { ui.Text(c, label).FontSize(13) })
+		return true
+	})
+	box.Children(func() {
+		ui.Text(func() string {
+			if r.rec.Get() {
+				if h := r.hintSig.Get(); h != "" {
+					return h
+				}
+				return "请按下快捷键…  Esc 取消"
+			}
+			return displayShortcut(r.valueSig.Get()) + "  · 点击修改"
+		}).Style(s.FontSize(13))
+	})
 }
 
 func displayShortcut(value string) string {

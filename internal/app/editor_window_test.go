@@ -15,6 +15,8 @@ import (
 	"kSana/internal/editor"
 )
 
+func pt(x, y float32) ui.Point { return ui.Point{X: x, Y: y} }
+
 func testShotEditor() *shotEditor {
 	img := image.NewRGBA(image.Rect(0, 0, 1200, 600))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{248, 249, 251, 255}), image.Point{}, draw.Src)
@@ -119,7 +121,7 @@ func TestShotEditorToolsZoomCropUndoRedo(t *testing.T) {
 	if copied != 3 || saved {
 		t.Fatal("enter copy failed")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("idle editor keeps rendering")
 	}
 	tt.SetDark(true)
@@ -135,12 +137,12 @@ func TestShotEditorPenPickerMoveAndText(t *testing.T) {
 		t.Fatal(err)
 	}
 	x, y := editorScreenPoint(e, editor.Point{X: 100, Y: 150})
-	tt.Press(x, y)
+	tt.Press(pt(x, y), 0)
 	for _, p := range []editor.Point{{X: 130, Y: 170}, {X: 160, Y: 150}, {X: 130, Y: 130}, {X: 100, Y: 150}} {
 		x, y = editorScreenPoint(e, p)
-		tt.Move(x, y)
+		tt.MoveTo(pt(x, y))
 	}
-	tt.Release(x, y)
+	tt.Release(pt(x, y))
 	if len(e.doc.Marks) != 1 || len(e.doc.Marks[0].Points) < 4 {
 		t.Fatal("closed pen path dropped")
 	}
@@ -162,7 +164,7 @@ func TestShotEditorPenPickerMoveAndText(t *testing.T) {
 		t.Fatal(err)
 	}
 	x, y = editorScreenPoint(e, editor.Point{X: 500, Y: 200})
-	tt.ClickAt(x, y)
+	tt.ClickAt(pt(x, y))
 	if e.ink != (color.RGBA{248, 249, 251, 255}) {
 		t.Fatalf("picker failed %v", e.ink)
 	}
@@ -172,7 +174,7 @@ func TestShotEditorPenPickerMoveAndText(t *testing.T) {
 	e.text = "中文标注"
 	tt.Frame()
 	x, y = editorScreenPoint(e, editor.Point{X: 250, Y: 200})
-	tt.ClickAt(x, y)
+	tt.ClickAt(pt(x, y))
 	if len(e.doc.Marks) != 2 || e.doc.Marks[1].Text != "中文标注" {
 		t.Fatal("text failed")
 	}

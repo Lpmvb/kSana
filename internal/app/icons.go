@@ -2,6 +2,7 @@ package app
 
 import (
 	"embed"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
@@ -35,29 +36,47 @@ var toolIcons = func() map[string]*ui.SVG {
 	return out
 }()
 
-func iconControl(c *ui.Context, icon, label, tip string, active bool, enabled ...bool) ui.Element {
-	b := ui.Button(c.Key(label), "").Label(label).Tooltip(tip).Size(36, 36).Padding(8).
-		Background(ui.Transparent).Border(0, ui.Transparent).Radius(18)
-	if len(enabled) > 0 {
-		b.Disabled(!enabled[0])
+func iconControl(icon, label, tip string, active func() bool, enabled func() bool) ui.Element {
+	if active == nil {
+		active = func() bool { return false }
 	}
-	if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover.Alpha(.75))
+	if enabled == nil {
+		enabled = func() bool { return true }
 	}
-	if b.Pressed() {
-		b.Background(c.Theme().SurfacePressed.Alpha(.8))
-	}
-	b.Selected(active)
-	if active {
-		b.Background(c.Theme().SurfacePressed.Alpha(.8)).TextColor(c.Theme().Accent)
-	}
-	b.Children(func() { ui.Icon(c, toolIcons[icon]).Size(20, 20) })
+	b := ui.Button("").Key(label).Label(label).Tooltip(tip).Style(
+		s.Width(36), s.Height(36), s.Padding(8),
+		s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Radius(18),
+		s.Hover(s.Background(s.Palette.SurfaceHover.Alpha(.75))),
+		s.Pressed(s.Background(s.Palette.SurfacePressed.Alpha(.8))),
+		s.Checked(s.Background(s.Palette.SurfacePressed.Alpha(.8)), s.TextColor(s.Palette.Accent)),
+	).Selected(active).Disabled(func() bool { return !enabled() })
+	b.Children(func() { ui.Icon(toolIcons[icon]).Style(s.Width(20), s.Height(20)) })
 	return b
 }
 
-func iconButton(c *ui.Context, icon, label, tip string, active bool, enabled ...bool) bool {
-	return iconControl(c, icon, label, tip, active, enabled...).Clicked()
+func (e *shotEditor) iconButton(icon, label, tip string, active func() bool, enabled func() bool, onClick func()) {
+	e.iconButtonRev(e.uiRev, icon, label, tip, active, enabled, onClick)
 }
-func (e *shotEditor) iconButton(c *ui.Context, icon, label, tip string, active bool, enabled ...bool) bool {
-	return iconControl(c, icon, label, tip, active, enabled...).HandleInput(e.handleEditCommand).Clicked()
+
+func (e *shotEditor) iconButtonRev(rev *ui.Signal[int], icon, label, tip string, active func() bool, enabled func() bool, onClick func()) {
+	read := func() {
+		if rev != nil {
+			rev.Get()
+		}
+	}
+	b := iconControl(icon, label, tip, func() bool {
+		read()
+		return active != nil && active()
+	}, func() bool {
+		read()
+		return enabled == nil || enabled()
+	})
+	b.OnClick(func() {
+		if enabled != nil && !enabled() {
+			return
+		}
+		if onClick != nil {
+			onClick()
+		}
+	})
 }

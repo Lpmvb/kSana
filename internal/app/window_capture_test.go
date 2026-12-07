@@ -41,7 +41,7 @@ func TestOverlayWindowModeHighlightsAndCapturesFrontmost(t *testing.T) {
 	if !o.windowMode {
 		t.Fatal("window button did not enter window mode")
 	}
-	tt.Move(150, 150)
+	tt.MoveTo(pt(150, 150))
 	if !o.hasHover || o.hovered.ID != 7 {
 		t.Fatalf("hover %+v ok=%v, want the front window 7", o.hovered, o.hasHover)
 	}
@@ -49,17 +49,17 @@ func TestOverlayWindowModeHighlightsAndCapturesFrontmost(t *testing.T) {
 		t.Fatalf("hint title %q", title)
 	}
 	saveWindowArtifact(t, tt, "window-mode.png")
-	tt.ClickAt(150, 150)
+	tt.ClickAt(pt(150, 150))
 	if len(captured) != 1 || captured[0].ID != 7 {
 		t.Fatalf("captured %+v", captured)
 	}
 
 	// A gap without any window must neither highlight nor capture.
-	tt.Move(700, 550)
+	tt.MoveTo(pt(700, 550))
 	if o.hasHover {
 		t.Fatalf("empty area hovered window %+v", o.hovered)
 	}
-	tt.ClickAt(700, 550)
+	tt.ClickAt(pt(700, 550))
 	if len(captured) != 1 {
 		t.Fatal("clicking empty space captured a window")
 	}
@@ -104,7 +104,7 @@ func TestOverlayWindowModeKeyboardCaptureAndBusyGuard(t *testing.T) {
 	o.onWindowCapture = func(w capture.Window) { captured = append(captured, w) }
 	tt := ui.NewTester(o.view, 800, 600)
 	tt.Key(0, ui.KeyW)
-	tt.Move(150, 150)
+	tt.MoveTo(pt(150, 150))
 	tt.Key(0, ui.KeyEnter)
 	if len(captured) != 1 || captured[0].ID != 7 {
 		t.Fatalf("Enter captured %+v", captured)
@@ -116,17 +116,18 @@ func TestOverlayWindowModeKeyboardCaptureAndBusyGuard(t *testing.T) {
 
 	// While a capture is pending, keys and clicks must not start another,
 	// and the preview drops its highlight instead of inviting a second click.
-	tt.Move(150, 150)
+	tt.MoveTo(pt(150, 150))
 	if !o.hasHover {
 		t.Fatal("hover missing before the busy frame")
 	}
 	o.windowBusy = true
+	o.syncHover()
 	tt.Frame()
 	if o.hasHover {
 		t.Fatalf("busy overlay kept hover %+v", o.hovered)
 	}
 	tt.Key(0, ui.KeyEnter)
-	tt.ClickAt(150, 150)
+	tt.ClickAt(pt(150, 150))
 	if len(captured) != 2 {
 		t.Fatalf("busy overlay captured again: %+v", captured)
 	}
@@ -146,7 +147,7 @@ func TestOverlayWindowModeIgnoresRegionCommands(t *testing.T) {
 	o.onExport = func(bool) { exports++ }
 	tt := ui.NewTester(o.view, 800, 600)
 	tt.Key(0, ui.KeyW)
-	tt.Move(150, 150)
+	tt.MoveTo(pt(150, 150))
 	tt.Key(ui.Cmd, ui.KeyS)
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(ui.Cmd, ui.KeyZ)
@@ -183,7 +184,7 @@ func TestWindowHintButtonsDoNotCaptureWindowBehind(t *testing.T) {
 	if err := tt.Click("截取窗口"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(400, 550)
+	tt.MoveTo(pt(400, 550))
 	if err := tt.Click("区域选择"); err != nil {
 		t.Fatal(err)
 	}
@@ -218,11 +219,11 @@ func TestOverlayWindowHoverUsesScreenSpaceOfSecondDisplay(t *testing.T) {
 	o.screenBounds = ui.Rect{X: 1920, Y: 0, W: 800, H: 600}
 	tt := ui.NewTester(o.view, 800, 600)
 	tt.Key(0, ui.KeyW)
-	tt.Move(50, 50)
+	tt.MoveTo(pt(50, 50))
 	if !o.hasHover || o.hovered.ID != 3 {
 		t.Fatalf("second display hover %+v ok=%v", o.hovered, o.hasHover)
 	}
-	tt.Move(10, 50)
+	tt.MoveTo(pt(10, 50))
 	if o.hasHover {
 		t.Fatal("hovered a window outside the cursor point")
 	}
@@ -231,6 +232,7 @@ func TestOverlayWindowHoverUsesScreenSpaceOfSecondDisplay(t *testing.T) {
 	// must not light up this overlay's hint or its preview.
 	o.windows = append([]capture.Window{{ID: 4, X: 40, Y: 30, Width: 500, Height: 300, App: "Left"}}, o.windows...)
 	o.cursor = func() (float64, float64) { return 100, 100 }
+	o.syncHover()
 	tt.Frame()
 	if o.hasHover {
 		t.Fatalf("hovered display A window %+v from display B overlay", o.hovered)
@@ -444,6 +446,7 @@ func TestOverlayWindowHoverUsesLiveCursorAndRejectsOtherDisplays(t *testing.T) {
 	} {
 		o.windows = []capture.Window{win}
 		o.cursor = func() (float64, float64) { return win.X + 10, win.Y + 10 }
+		o.syncHover()
 		tt.Frame()
 		if o.hasHover {
 			t.Fatalf("%s window lit up from this display: %+v", name, o.hovered)

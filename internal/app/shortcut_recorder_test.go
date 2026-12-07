@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,10 +11,10 @@ func TestShortcutRecorderKeyboardAndCancellation(t *testing.T) {
 	value := "CmdOrCtrl+Shift+2"
 	started, stopped := 0, 0
 	r := shortcutRecorder{onBegin: func() { started++ }, onEnd: func() { stopped++ }}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			r.view(c, &value)
-			ui.TextInput(c.Key("other"), new(string)).Label("其他输入")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			r.view(&value)
+			ui.TextInput(ui.NewSignal("")).Key("other").Label("其他输入")
 		})
 	}, 520, 200)
 	click := func() {

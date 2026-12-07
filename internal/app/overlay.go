@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/capture"
 	"kSana/internal/editor"
@@ -44,101 +45,206 @@ type overlay struct {
 	cursor              func() (x, y float64)
 	sessionCtx          context.Context
 	sessionToken        uint64
+	uiRev               *ui.Signal[int]
+	textSig             *ui.Signal[string]
+	canvas              ui.Element
+	lastX, lastY        float32
 }
 
-func (o *overlay) view(c *ui.Context) {
-	o.glassHints = allowsGlass(c)
-	if o.handleKeys(c) {
-		return
+func (o *overlay) view() {
+	o.uiRev = ui.NewSignal(0)
+	o.textSig = ui.NewSignal(o.text)
+	ui.Watch(o.textSig.Get, func(v, _ string) { o.text = v })
+	if o.windowMode {
+		o.applyHover()
 	}
-	ui.Box(c).Fill().Children(func() {
-		if o.windowMode {
-			o.windowCanvas(c)
-			return
-		}
-		o.regionCanvas(c)
+	o.registerShortcuts()
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Show(func() bool { o.uiRev.Get(); return o.windowMode }, func() { o.windowCanvas() }, func() { o.regionCanvas() })
+	})
+	ui.Effect(func() {
+		_ = ui.Current().Preferences().HighContrast
+		_ = ui.Current().Vibrancy().Get()
+		o.glassHints = allowsGlass()
+		o.repaint()
 	})
 }
 
-// handleKeys routes the frame's shortcuts by mode. It reports whether the
-// key already completed the frame, as canceling or exporting does.
-func (o *overlay) handleKeys(c *ui.Context) bool {
-	if c.Shortcut(0, ui.KeyEscape) {
-		o.onCancel()
-		return true
-	}
-	if o.onWindowModeChanged != nil && !o.windowBusy && c.Shortcut(0, ui.KeyW) {
-		o.toggleWindowMode()
-	}
-	if o.windowMode {
-		return o.windowKeys(c)
-	}
-	return o.regionKeys(c)
-}
-
-func (o *overlay) windowKeys(c *ui.Context) bool {
-	// Enter or Command-C takes the highlighted window, as a click does.
-	if o.hasHover && !o.windowBusy && (c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Cmd, ui.KeyC)) {
-		o.requestWindow()
-		return true
-	}
-	return false
-}
-
-func (o *overlay) regionKeys(c *ui.Context) bool {
-	if c.Shortcut(ui.Cmd, ui.KeyZ) {
-		o.doc.Undo()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyA) {
-		o.doc.SelectAll()
-		o.tool = editor.Select
-	}
-	if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Cmd, ui.KeyC) {
-		if o.onEdit != nil {
-			o.onEdit()
-			return true
-		}
-		o.onExport(false)
-		return true
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyS) {
-		o.onExport(true)
-		return true
-	}
-	if c.Shortcut(0, ui.KeySpace) {
-		o.magnify = !o.magnify
-	}
-	return false
-}
-
-func (o *overlay) windowCanvas(c *ui.Context) {
-	canvas := ui.Box(c.Key("canvas")).Fill().Cursor(ui.CursorPointer).Label("截图画布")
-	x, y, _ := canvas.PointerPosition()
-	o.pointer = o.doc.Clamp(editor.Point{X: float64(x), Y: float64(y)})
-	o.updateHover(x, y)
-	if canvas.Clicked() && !o.windowBusy && o.hasHover {
-		o.requestWindow()
-	}
-	canvas.Draw(func(p *ui.Painter, r ui.Rect) { o.paintWindow(p, r) })
-	if o.onEdit != nil {
-		o.captureHint(c)
+func (o *overlay) repaint() {
+	if o.canvas.Valid() {
+		o.canvas.Repaint()
 	}
 }
 
-func (o *overlay) regionCanvas(c *ui.Context) {
-	canvas := ui.Box(c.Key("canvas")).Fill().Cursor(ui.CursorCrosshair).Label("截图画布")
-	x, y, over := canvas.PointerPosition()
-	o.pointer = o.doc.Clamp(editor.Point{X: float64(x), Y: float64(y)})
-	_, _, held := canvas.Dragged()
-	if o.updateRegion(held) {
+func (o *overlay) publish() {
+	if o.textSig != nil && o.textSig.Peek() != o.text {
+		o.textSig.Set(o.text)
+	}
+	if o.uiRev != nil {
+		o.uiRev.Update(func(n int) int { return n + 1 })
+	}
+	o.repaint()
+}
+
+func (o *overlay) applyHover() {
+	if !o.windowMode {
 		return
 	}
-	canvas.Draw(func(p *ui.Painter, r ui.Rect) { o.paint(p, r, over) })
-	if !o.dragging && o.onEdit == nil {
-		o.toolbar(c)
+	if o.windowBusy {
+		o.hasHover = false
+		o.hovered = capture.Window{}
+		return
+	}
+	o.updateHover(o.lastX, o.lastY)
+}
+
+// syncHover recomputes the window under the pointer after tests or a
+// capture change the cursor, the window list, or the busy flag.
+func (o *overlay) syncHover() {
+	o.applyHover()
+	o.publish()
+}
+
+func (o *overlay) registerShortcuts() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if o.onCancel != nil {
+			o.onCancel()
+		}
+	})
+	ui.Shortcut(0, ui.KeyW, func() {
+		if o.onWindowModeChanged != nil && !o.windowBusy {
+			o.toggleWindowMode()
+		}
+	})
+	ui.Shortcut(0, ui.KeyEnter, func() { o.confirmKey() })
+	ui.Shortcut(ui.Cmd, ui.KeyC, func() { o.confirmKey() })
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		if o.windowMode || o.onExport == nil {
+			return
+		}
+		o.onExport(true)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+		if o.windowMode {
+			return
+		}
+		o.doc.Undo()
+		o.publish()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyA, func() {
+		if o.windowMode {
+			return
+		}
+		o.doc.SelectAll()
+		o.tool = editor.Select
+		o.publish()
+	})
+	ui.Shortcut(0, ui.KeySpace, func() {
+		if o.windowMode {
+			return
+		}
+		o.magnify = !o.magnify
+		o.repaint()
+	})
+}
+
+// confirmKey copies the region, or captures the window under the pointer.
+func (o *overlay) confirmKey() {
+	if o.windowMode {
+		if o.hasHover && !o.windowBusy {
+			o.requestWindow()
+		}
+		return
 	}
 	if o.onEdit != nil {
-		o.captureHint(c)
+		o.onEdit()
+		return
+	}
+	if o.onExport != nil {
+		o.onExport(false)
+	}
+}
+
+func (o *overlay) pointerAt(x, y float32) {
+	o.lastX, o.lastY = x, y
+	o.pointer = o.doc.Clamp(editor.Point{X: float64(x), Y: float64(y)})
+}
+
+func (o *overlay) noteHover() {
+	prev, ok := o.hovered.ID, o.hasHover
+	o.updateHover(o.lastX, o.lastY)
+	if o.hasHover != ok || (o.hasHover && o.hovered.ID != prev) {
+		o.publish()
+		return
+	}
+	o.repaint()
+}
+
+func (o *overlay) windowCanvas() {
+	canvas := ui.Box().Key("canvas").Style(s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorPointer)).Label("截图画布")
+	o.canvas = canvas
+	canvas.OnPointerMove(func(x, y float32) {
+		o.pointerAt(x, y)
+		o.noteHover()
+	})
+	canvas.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		o.pointerAt(ev.X, ev.Y)
+		switch ev.Kind {
+		case ui.PointerMove:
+			o.noteHover()
+		case ui.PointerRelease:
+			if !o.windowBusy && o.hasHover {
+				o.requestWindow()
+			}
+		}
+	})
+	canvas.Draw(func(p *ui.Painter, r ui.Rect) { o.paintWindow(p, r) })
+	if o.onEdit != nil {
+		o.captureHint()
+	}
+}
+
+func (o *overlay) regionCanvas() {
+	canvas := ui.Box().Key("canvas").Style(s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorCrosshair)).Label("截图画布")
+	o.canvas = canvas
+	canvas.OnPointerMove(func(x, y float32) {
+		o.pointerAt(x, y)
+		if !o.dragging {
+			o.repaint()
+		}
+	})
+	canvas.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		o.pointerAt(ev.X, ev.Y)
+		switch ev.Kind {
+		case ui.PointerPress:
+			o.updateRegion(true)
+			o.publish()
+		case ui.PointerMove:
+			o.updateRegion(true)
+			o.repaint()
+		case ui.PointerRelease, ui.PointerCancel:
+			if !o.updateRegion(false) {
+				o.publish()
+			}
+		}
+	})
+	over := false
+	canvas.OnHover(func(in bool) {
+		over = in
+		if !o.dragging {
+			o.repaint()
+		}
+	})
+	canvas.Draw(func(p *ui.Painter, r ui.Rect) { o.paint(p, r, over) })
+	ui.Show(func() bool { o.uiRev.Get(); return !o.dragging && o.onEdit == nil }, func() { o.toolbar() })
+	if o.onEdit != nil {
+		o.captureHint()
 	}
 }
 
@@ -209,7 +315,7 @@ func intersect(a, b ui.Rect) ui.Rect {
 
 // dimOutside shades the part of r not covered by inner, leaving the
 // highlighted content at its original brightness.
-func dimOutside(p *ui.Painter, r, inner ui.Rect, shade ui.Color) {
+func dimOutside(p *ui.Painter, r, inner ui.Rect, shade s.Color) {
 	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: max(0, inner.Y-r.Y)}, shade, 0)
 	bottom := inner.Y + inner.H
 	p.Fill(ui.Rect{X: r.X, Y: bottom, W: r.W, H: max(0, r.Y+r.H-bottom)}, shade, 0)
@@ -223,6 +329,7 @@ func (o *overlay) toggleWindowMode() {
 		return
 	}
 	o.onWindowModeChanged(!o.windowMode)
+	o.syncHover()
 }
 
 // applyWindowMode runs on every display's overlay, so all of them offer
@@ -305,7 +412,7 @@ func (o *overlay) windowRect(win capture.Window) ui.Rect {
 
 func (o *overlay) paintWindow(p *ui.Painter, r ui.Rect) {
 	p.Image(o.bitmap, r, ui.FillBox)
-	shade := ui.RGBA(0, 0, 0, 0.42)
+	shade := s.RGBA(0, 0, 0, 0.42)
 	if !o.hasHover {
 		p.Fill(r, shade, 0)
 		return
@@ -319,7 +426,7 @@ func (o *overlay) paintWindow(p *ui.Painter, r ui.Rect) {
 	// Show the frozen screen inside the window at full brightness, then
 	// outline it. The live window is captured only after the click.
 	p.Clip(vis, 0, func() { p.Image(o.bitmap, r, ui.FillBox) })
-	p.Stroke(vis, ui.RGB(255, 255, 255), 10, 2)
+	p.Border(vis, s.RGB(255, 255, 255), 2, 10)
 	scale := o.scale
 	if scale <= 0 {
 		scale = 1
@@ -343,12 +450,19 @@ func (o *overlay) paintSizeBadge(p *ui.Painter, r, anchor ui.Rect, label string,
 		glass.Paint(p, badge, 14, glass.Glass{Style: glass.Regular})
 	} else {
 		p.Fill(badge, p.Theme().Surface, 14)
-		p.Stroke(badge, p.Theme().Border, 14, 1)
+		p.Border(badge, p.Theme().Border, 1, 14)
 	}
-	p.Text(x+12, y+6, label, 12, p.Theme().Text)
+	paintText(p, x+12, y+6, 12, label, p.Theme().Text)
 }
 
-var markColor = ui.RGB(255, 64, 77)
+func paintText(p *ui.Painter, x, y, size float32, label string, ink s.Color) {
+	if label == "" {
+		return
+	}
+	p.Text(p.ShapeText(label, s.FontSize(size), 0), x, y, ink)
+}
+
+var markColor = s.RGB(255, 64, 77)
 
 func (o *overlay) paint(p *ui.Painter, r ui.Rect, over bool) {
 	if o.windowMode {
@@ -356,7 +470,7 @@ func (o *overlay) paint(p *ui.Painter, r ui.Rect, over bool) {
 		return
 	}
 	p.Image(o.bitmap, r, ui.FillBox)
-	shade := ui.RGBA(0, 0, 0, 0.48)
+	shade := s.RGBA(0, 0, 0, 0.48)
 	if !o.paintSelection(p, r, shade) {
 		p.Fill(r, shade, 0)
 	}
@@ -365,7 +479,7 @@ func (o *overlay) paint(p *ui.Painter, r ui.Rect, over bool) {
 
 // paintSelection draws the selected region and its annotations, reporting
 // whether there was a region to draw.
-func (o *overlay) paintSelection(p *ui.Painter, r ui.Rect, shade ui.Color) bool {
+func (o *overlay) paintSelection(p *ui.Painter, r ui.Rect, shade s.Color) bool {
 	sel := uiRect(o.doc.Selection)
 	if sel.W <= 0 || sel.H <= 0 {
 		return false
@@ -379,7 +493,7 @@ func (o *overlay) paintSelection(p *ui.Painter, r ui.Rect, shade ui.Color) bool 
 			paintMark(p, *o.draft)
 		}
 	})
-	p.Stroke(sel, ui.RGB(255, 255, 255), 0, 1)
+	p.Border(sel, s.RGB(255, 255, 255), 1, 0)
 	crop := o.doc.CropBounds()
 	o.paintSizeBadge(p, r, sel, fmt.Sprintf("%d × %d px", crop.Dx(), crop.Dy()), 152)
 	return true
@@ -390,8 +504,8 @@ func (o *overlay) paintPointer(p *ui.Painter, r ui.Rect, over bool) {
 		return
 	}
 	x, y := float32(o.pointer.X), float32(o.pointer.Y)
-	p.Line(x, 0, x, r.H, 0.5, ui.RGBA(255, 255, 255, 0.6))
-	p.Line(0, y, r.W, y, 0.5, ui.RGBA(255, 255, 255, 0.6))
+	p.Line(x, 0, x, r.H, 0.5, s.RGBA(255, 255, 255, 0.6))
+	p.Line(0, y, r.W, y, 0.5, s.RGBA(255, 255, 255, 0.6))
 	if o.magnify {
 		o.paintMagnifier(p, r, x, y)
 	}
@@ -403,21 +517,20 @@ func paintMark(p *ui.Painter, m editor.Mark) {
 
 func paintMarkAt(p *ui.Painter, m editor.Mark, z float64, measurement string) {
 	a, b := m.A, m.B
-	ink := m.Ink()
-	markColor := ui.Color{R: ink.R, G: ink.G, B: ink.B, A: ink.A}
+	markColor := styleColor(m.Ink())
 	width := float32(m.Stroke() * z)
 	switch m.Tool {
 	case editor.Rectangle:
-		p.Stroke(uiRect(editor.Between(a, b)), markColor, 0, width)
+		p.Border(uiRect(editor.Between(a, b)), markColor, width, 0)
 	case editor.Redact:
-		p.Fill(uiRect(editor.Between(a, b)), ui.RGB(0, 0, 0), 0)
+		p.Fill(uiRect(editor.Between(a, b)), s.RGB(0, 0, 0), 0)
 	case editor.Arrow:
 		strokeLine(p, a, b, width, markColor)
 		for _, e := range editor.ArrowHead(a, b, 14*z) {
 			strokeLine(p, b, e, width, markColor)
 		}
 	case editor.Text:
-		p.Text(float32(a.X), float32(a.Y), m.Text, float32(20*z), markColor)
+		paintText(p, float32(a.X), float32(a.Y), float32(20*z), m.Text, markColor)
 	case editor.Pencil:
 		var path ui.Path
 		for i, point := range m.Points {
@@ -435,11 +548,11 @@ func paintMarkAt(p *ui.Painter, m editor.Mark, z float64, measurement string) {
 		for _, point := range []editor.Point{a, b} {
 			strokeLine(p, editor.Point{X: point.X, Y: point.Y - 6*z}, editor.Point{X: point.X, Y: point.Y + 6*z}, width, markColor)
 		}
-		p.Text(float32((a.X+b.X)/2), float32((a.Y+b.Y)/2-24*z), measurement, float32(14*z), markColor)
+		paintText(p, float32((a.X+b.X)/2), float32((a.Y+b.Y)/2-24*z), float32(14*z), measurement, markColor)
 	}
 }
 
-func strokeLine(p *ui.Painter, a, b editor.Point, width float32, ink ui.Color) {
+func strokeLine(p *ui.Painter, a, b editor.Point, width float32, ink s.Color) {
 	path := (&ui.Path{}).MoveTo(float32(a.X), float32(a.Y)).LineTo(float32(b.X), float32(b.Y))
 	p.StrokePath(path, width, ink)
 }
@@ -460,59 +573,80 @@ func (o *overlay) paintMagnifier(p *ui.Painter, r ui.Rect, x, y float32) {
 	src := ui.Rect{X: max(0, min(x*sx-12, float32(w)-24)), Y: max(0, min(y*sy-12, float32(h)-24)), W: 24, H: 24}
 	dest := ui.Rect{X: dx, Y: dy, W: size, H: size}
 	p.ImageRegion(o.bitmap, src, dest, ui.ImageOptions{})
-	p.Stroke(dest, ui.RGB(255, 255, 255), 0, 2)
+	p.Border(dest, s.RGB(255, 255, 255), 2, 0)
 	p.Line(dx+size/2, dy, dx+size/2, dy+size, 1, markColor)
 	p.Line(dx, dy+size/2, dx+size, dy+size/2, 1, markColor)
 }
 
-func (o *overlay) toolbar(c *ui.Context) {
-	valid := !o.doc.CropBounds().Empty()
-	width := float32(min(o.doc.Width-24, 640))
-	left := max(12, min(float32(o.doc.Selection.X), float32(o.doc.Width)-width-12))
-	top := float32(o.doc.Selection.Y+o.doc.Selection.H) + 12
-	height := float32(100)
+func (o *overlay) toolbarBox() (left, top, width, height float32) {
+	width = float32(min(o.doc.Width-24, 640))
+	left = max(float32(12), min(float32(o.doc.Selection.X), float32(o.doc.Width)-width-12))
+	height = 100
 	if o.tool == editor.Text {
 		height = 142
 	}
-	if !valid || top+height > float32(o.doc.Height)-12 {
-		top = max(12, float32(o.doc.Selection.Y)-height-12)
+	top = float32(o.doc.Selection.Y+o.doc.Selection.H) + 12
+	if o.doc.CropBounds().Empty() || top+height > float32(o.doc.Height)-12 {
+		top = max(float32(12), float32(o.doc.Selection.Y)-height-12)
 	}
-	ui.Column(c.Key("toolbar")).Absolute().Left(left).Top(top).Width(width).Padding(10).Gap(8).
-		Background(ui.RGB(27, 31, 41)).Radius(12).Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
+	return
+}
+
+func (o *overlay) toolbar() {
+	ui.Column().Key("toolbar").Style(
+		s.Position(s.Absolute), s.Padding(10), s.Gap(8), s.Background(s.RGB(27, 31, 41)), s.Radius(12),
+		s.Left(func() float32 { o.uiRev.Get(); left, _, _, _ := o.toolbarBox(); return left }),
+		s.Top(func() float32 { o.uiRev.Get(); _, top, _, _ := o.toolbarBox(); return top }),
+		s.Width(func() float32 { o.uiRev.Get(); _, _, width, _ := o.toolbarBox(); return width }),
+	).Children(func() {
+		ui.Row().Style(s.Gap(6)).Children(func() {
 			for _, item := range []struct {
 				tool editor.Tool
 				name string
 			}{
 				{editor.Select, "框选"}, {editor.Rectangle, "矩形"}, {editor.Arrow, "箭头"}, {editor.Redact, "遮挡"}, {editor.Text, "文字"},
 			} {
-				name := item.name
-				if o.tool == item.tool {
-					name = "• " + name
-				}
-				if ui.Button(c.Key(item.name), name).Disabled(item.tool != editor.Select && !valid).Clicked() {
-					o.tool = item.tool
-				}
+				tool, name := item.tool, item.name
+				ui.Button(func() string {
+					o.uiRev.Get()
+					if o.tool == tool {
+						return "• " + name
+					}
+					return name
+				}).Label(name).Key(name).Disabled(func() bool {
+					o.uiRev.Get()
+					return tool != editor.Select && o.doc.CropBounds().Empty()
+				}).OnClick(func() {
+					o.tool = tool
+					o.publish()
+				})
 			}
-			if ui.Button(c, "撤销").Disabled(len(o.doc.Marks) == 0).Clicked() {
+			ui.Button("撤销").Disabled(func() bool { o.uiRev.Get(); return len(o.doc.Marks) == 0 }).OnClick(func() {
 				o.doc.Undo()
-			}
-			ui.Spacer(c)
-			if ui.Button(c, "取消").Clicked() {
-				o.onCancel()
-			}
+				o.publish()
+			})
+			ui.Spacer()
+			ui.Button("取消").OnClick(func() {
+				if o.onCancel != nil {
+					o.onCancel()
+				}
+			})
 		})
-		if o.tool == editor.Text {
-			ui.TextInput(c.Key("annotation-text"), &o.text).Placeholder("输入文字，再点击选区放置").WidthPercent(100)
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Text(c, "空格 放大镜 · ⌘A 全屏").FontSize(11).TextColor(ui.RGB(185, 192, 206)).Grow(1)
-			if ui.Button(c, "保存 ⌘S").Disabled(!valid).Clicked() {
-				o.onExport(true)
-			}
-			if ui.PrimaryButton(c, "复制 ↵").Disabled(!valid).Clicked() {
-				o.onExport(false)
-			}
+		ui.Show(func() bool { o.uiRev.Get(); return o.tool == editor.Text }, func() {
+			ui.TextInput(o.textSig).Placeholder("输入文字，再点击选区放置").Key("annotation-text").Style(s.Width(s.Percent(100)))
+		})
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Text("空格 放大镜 · ⌘A 全屏").Style(s.FontSize(11), s.TextColor(s.RGB(185, 192, 206)), s.Grow(1))
+			ui.Button("保存 ⌘S").Disabled(func() bool { o.uiRev.Get(); return o.doc.CropBounds().Empty() }).OnClick(func() {
+				if o.onExport != nil {
+					o.onExport(true)
+				}
+			})
+			ui.PrimaryButton("复制 ↵").Disabled(func() bool { o.uiRev.Get(); return o.doc.CropBounds().Empty() }).OnClick(func() {
+				if o.onExport != nil {
+					o.onExport(false)
+				}
+			})
 		})
 	})
 }
@@ -544,64 +678,81 @@ func (o *overlay) hintText() (string, string) {
 	return "拖动选择截图区域", detail
 }
 
-func (o *overlay) captureHint(c *ui.Context) {
-	w, _ := c.Size()
-	width := max(float32(260), min(float32(620), w-32))
-	panel := ui.Row(c.Key("capture-hint")).Absolute().Bottom(24).Left(max(8, (w-width)/2)).Width(width).Padding(10, 16).Gap(12).AlignItems(ui.Center).Radius(28)
-	if o.dragging {
-		panel.PassThrough()
+func (o *overlay) captureHint() {
+	size := ui.Current().Size()
+	widthOf := func() float32 {
+		w := size.Get().Width
+		return max(float32(260), min(float32(620), w-32))
 	}
-	hintMaterial(c, panel).Children(func() {
-		o.hintTextColumn(c)
-		o.hintActions(c)
+	panel := ui.Row().Key("capture-hint").Style(
+		s.Position(s.Absolute), s.Bottom(24), s.Padding(10, 16), s.Gap(12), s.Align(s.Center), s.Radius(28),
+		s.Width(widthOf),
+		s.Left(func() float32 {
+			w := size.Get().Width
+			width := widthOf()
+			return max(float32(8), (w-width)/2)
+		}),
+	).PassThrough(func() bool { o.uiRev.Get(); return o.dragging })
+	hintMaterial(panel).Children(func() {
+		o.hintTextColumn()
+		o.hintActions()
 	})
 }
 
-func (o *overlay) hintTextColumn(c *ui.Context) {
-	title, detail := o.hintText()
-	titleInk := c.Theme().Text
-	if o.windowMode && o.windowError != "" {
-		titleInk = c.Theme().Danger
-	}
-	ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
-		ui.Text(c, title).FontSize(13).Bold().TextColor(titleInk).MaxLines(1).Ellipsis("…")
-		ui.Text(c, detail).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(1).Ellipsis("…").Tooltip(detail)
+func (o *overlay) hintTextColumn() {
+	ui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
+		ui.Text(func() string {
+			o.uiRev.Get()
+			title, _ := o.hintText()
+			return title
+		}).Style(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1), s.Ellipsis("…"), s.TextColor(func() s.Color {
+			o.uiRev.Get()
+			if o.windowMode && o.windowError != "" {
+				return s.Palette.Danger
+			}
+			return s.Palette.Text
+		}))
+		ui.Text(func() string {
+			o.uiRev.Get()
+			_, detail := o.hintText()
+			return detail
+		}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.Ellipsis("…")).Tooltip(func() string {
+			o.uiRev.Get()
+			_, detail := o.hintText()
+			return detail
+		})
 	})
 }
 
 // hintActions leaves the hint non-interactive while dragging, so the
 // release still reaches the canvas.
-func (o *overlay) hintActions(c *ui.Context) {
-	if o.dragging {
-		return
-	}
-	if o.windowMode {
-		o.windowHintActions(c)
-		return
-	}
-	o.regionHintActions(c)
+func (o *overlay) hintActions() {
+	ui.Show(func() bool { o.uiRev.Get(); return !o.dragging }, func() {
+		ui.Show(func() bool { o.uiRev.Get(); return o.windowMode }, func() { o.windowHintActions() }, func() { o.regionHintActions() })
+	})
 }
 
-func (o *overlay) windowHintActions(c *ui.Context) {
-	if ui.Button(c, "区域选择").Label("返回框选").Tooltip("返回框选 · W").Radius(16).Height(32).Clicked() {
+func (o *overlay) windowHintActions() {
+	ui.Button("区域选择").Label("返回框选").Tooltip("返回框选 · W").Style(s.Radius(16), s.Height(32)).OnClick(func() {
 		o.toggleWindowMode()
-	}
-	if ui.Button(c, "取消").Tooltip("取消截图 · Esc").Radius(16).Height(32).Clicked() {
+	})
+	ui.Button("取消").Tooltip("取消截图 · Esc").Style(s.Radius(16), s.Height(32)).OnClick(func() {
 		o.onCancel()
-	}
+	})
 }
 
-func (o *overlay) regionHintActions(c *ui.Context) {
+func (o *overlay) regionHintActions() {
+	// The callback is installed before the overlay view is made.
 	if o.onWindowModeChanged != nil {
-		if ui.Button(c, "窗口").Label("截取窗口").Tooltip("截取应用窗口 · W").Radius(16).Height(32).Clicked() {
+		ui.Button("窗口").Label("截取窗口").Tooltip("截取应用窗口 · W").Style(s.Radius(16), s.Height(32)).OnClick(func() {
 			o.toggleWindowMode()
-		}
+		})
 	}
-	if ui.Button(c, "全屏").Label("截取全屏").Tooltip("选择全屏 · ⌘A，Return 确认").Radius(16).Height(32).Clicked() {
+	ui.Button("全屏").Label("截取全屏").Tooltip("选择全屏 · ⌘A，Return 确认").Style(s.Radius(16), s.Height(32)).OnClick(func() {
 		o.doc.SelectAll()
 		o.onEdit()
-	}
-	if ui.Button(c, "取消").Tooltip("取消截图 · Esc").Radius(16).Height(32).Clicked() {
+	})
+	ui.Button("取消").Tooltip("取消截图 · Esc").Style(s.Radius(16), s.Height(32)).OnClick(func() {
 		o.onCancel()
-	}
+	})
 }

@@ -1,9 +1,16 @@
 package app
 
 import (
+	"image/color"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/editor"
 )
+
+func styleColor(c color.RGBA) s.Color {
+	return s.RGBA(c.R, c.G, c.B, float32(c.A)/255)
+}
 
 // Cache geometry rather than a window-sized bitmap. Filled squares are
 // cheap on both Metal and the software renderer, and consume no texture.
@@ -29,9 +36,9 @@ func (c *checkerCache) paint(p *ui.Painter, r ui.Rect, dark bool, covered ui.Rec
 		}
 		c.width, c.height = r.W, r.H
 	}
-	first, second := ui.RGB(255, 255, 255), ui.RGB(244, 245, 247)
+	first, second := s.RGB(255, 255, 255), s.RGB(244, 245, 247)
 	if dark {
-		first, second = ui.RGB(40, 42, 46), ui.RGB(45, 47, 52)
+		first, second = s.RGB(40, 42, 46), s.RGB(45, 47, 52)
 	}
 	p.Fill(r, first, 0)
 	for _, tile := range c.tiles {
@@ -91,8 +98,7 @@ func (e *shotEditor) paintPencil(p *ui.Painter, m editor.Mark, cache *strokeCach
 	origin := m.Points[0]
 	x, y := dest.X+(origin.X-e.doc.Selection.X)*z, dest.Y+(origin.Y-e.doc.Selection.Y)*z
 	transform := ui.Translation(float32(x), float32(y))
-	ink := m.Ink()
-	p.Transform(transform, 0, 0, func() {
-		p.StrokePath(path, float32(m.Stroke()*z), ui.Color{R: ink.R, G: ink.G, B: ink.B, A: ink.A})
+	p.Transform(transform.Around(0, 0), func() {
+		p.StrokePath(path, float32(m.Stroke()*z), styleColor(m.Ink()))
 	})
 }

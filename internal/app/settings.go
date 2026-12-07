@@ -9,55 +9,89 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"kSana/internal/capture"
 )
 
-func (a *App) panelView(c *ui.Context) {
-	prepareGlass(c)
-	if !a.shortcutRecorder.recording && (c.Shortcut(0, ui.KeyEscape) || c.Shortcut(ui.Cmd, ui.KeyW)) {
-		if a.panel != nil {
-			a.panel.Close()
-		}
+func (a *App) refreshSettings() {
+	if a.uiRev == nil {
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyS) && a.settingsDirty() && !a.shortcutRecorder.recording {
-		a.applySettings()
+	a.uiRev.Update(func(n int) int { return n + 1 })
+}
+
+func (a *App) panelView() {
+	prepareGlass()
+	a.uiRev = ui.NewSignal(0)
+	a.dirSig = ui.NewSignal(a.directory)
+	ui.Watch(a.dirSig.Get, func(v, _ string) { a.directory = v })
+	closePanel := func() {
+		if a.shortcutRecorder.recording || a.panel == nil {
+			return
+		}
+		a.panel.Close()
 	}
-	t := c.Theme()
-	ui.Scroll(c.Key("settings-scroll")).Fill().Padding(22).Gap(14).ScrollbarInsets(6, 4, 6, 0).Children(func() {
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, "设置").FontSize(22).Bold()
-			ui.Text(c, "kSana").FontSize(13).TextColor(t.TextMuted)
+	ui.Shortcut(0, ui.KeyEscape, closePanel)
+	ui.Shortcut(ui.Cmd, ui.KeyW, closePanel)
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		if !a.shortcutRecorder.recording && a.settingsDirty() {
+			a.applySettings()
+		}
+	})
+
+	card := func() []style.Attr {
+		return []style.Attr{
+			style.Width(style.Percent(100)), style.Padding(16), style.Gap(10), style.Radius(16),
+			style.Background(func() style.Color { return glassSurface() }),
+			style.BorderWidth(1), style.BorderColor(func() style.Color { return glassBorder() }),
+		}
+	}
+	ui.ScrollView().Key("settings-scroll").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(22), style.Gap(14)).ScrollbarInsets(style.Pad(6, 4, 6, 0)).Children(func() {
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			ui.Text("设置").Style(style.FontSize(22), style.FontWeight(style.Bold))
+			ui.Text("kSana").Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 		})
-		ui.Column(c).WidthPercent(100).Padding(16).Gap(10).Background(glassSurface(c)).Border(1, glassBorder(c)).Radius(16).Children(func() {
-			ui.Text(c, "截图快捷键").FontSize(13).Bold()
-			a.shortcutRecorder.view(c, &a.shortcut)
-			ui.Text(c, "点击或按 Return 录入组合键；Esc 取消录入。").FontSize(12).TextColor(t.TextMuted)
+		ui.Column().Style(card()...).Children(func() {
+			ui.Text("截图快捷键").Style(style.FontSize(13), style.FontWeight(style.Bold))
+			a.shortcutRecorder.view(&a.shortcut)
+			ui.Text("点击或按 Return 录入组合键；Esc 取消录入。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
-		ui.Column(c).WidthPercent(100).Padding(16).Gap(10).Background(glassSurface(c)).Border(1, glassBorder(c)).Radius(16).Children(func() {
-			ui.Text(c, "保存位置").FontSize(13).Bold()
-			ui.TextInput(c.Key("directory"), &a.directory).Label("保存目录").WidthPercent(100)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if ui.Button(c, "选择文件夹…").Radius(14).Disabled(a.choosingDirectory).Clicked() {
+		ui.Column().Style(card()...).Children(func() {
+			ui.Text("保存位置").Style(style.FontSize(13), style.FontWeight(style.Bold))
+			ui.TextInput(a.dirSig).Key("directory").Label("保存目录").Style(style.Width(style.Percent(100)))
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Button("选择文件夹…").Style(style.Radius(14)).Disabled(func() bool {
+					a.uiRev.Get()
+					return a.choosingDirectory
+				}).OnClick(func() {
 					a.chooseDirectory()
-				}
-				ui.Text(c, "PNG 图像保存到此文件夹。").FontSize(12).TextColor(t.TextMuted).Grow(1)
+				})
+				ui.Text("PNG 图像保存到此文件夹。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 			})
 		})
-		if a.status != "" {
-			ink := t.TextMuted
-			if a.settingsError {
-				ink = t.Danger
-			}
-			ui.Text(c, a.status).FontSize(12).TextColor(ink).Selectable()
-		}
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Spacer(c)
-			ui.Button(c, "退出").Radius(14).OnClick(mygo.App.Quit)
-			if ui.PrimaryButton(c, "保存").Radius(14).Tooltip("保存 · ⌘S").Disabled(!a.settingsDirty() || a.shortcutRecorder.recording || a.choosingDirectory).Clicked() {
+		ui.Show(func() bool { a.uiRev.Get(); return a.status != "" }, func() {
+			ui.Text(func() string { a.uiRev.Get(); return a.status }).Style(style.FontSize(12), style.TextColor(func() style.Color {
+				a.uiRev.Get()
+				if a.settingsError {
+					return style.Palette.Danger
+				}
+				return style.Palette.TextMuted
+			})).Selectable()
+		})
+		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Spacer()
+			ui.Button("退出").Style(style.Radius(14), style.Height(32)).OnClick(mygo.App.Quit)
+			ui.PrimaryButton("保存").Style(style.Radius(14), style.Height(32)).Tooltip("保存 · ⌘S").Disabled(func() bool {
+				a.uiRev.Get()
+				a.dirSig.Get()
+				if a.shortcutRecorder.rec != nil {
+					a.shortcutRecorder.rec.Get()
+				}
+				return !a.settingsDirty() || a.shortcutRecorder.recording || a.choosingDirectory
+			}).OnClick(func() {
 				a.applySettings()
-			}
+			})
 		})
 	})
 }
@@ -71,6 +105,7 @@ func (a *App) chooseDirectory() {
 		return
 	}
 	a.choosingDirectory = true
+	a.refreshSettings()
 	parent, defaultPath := a.panel, a.directory
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Title: "选择截图保存位置", ButtonLabel: "选择", DefaultPath: defaultPath, Directory: true, CreateDirectories: true})
@@ -88,7 +123,12 @@ func (a *App) chooseDirectory() {
 				a.settingsError = false
 			}
 			if a.panel != nil {
-				a.panel.Update(func() {})
+				a.panel.Update(func() {
+					if a.dirSig != nil && a.dirSig.Peek() != a.directory {
+						a.dirSig.Set(a.directory)
+					}
+					a.refreshSettings()
+				})
 			}
 		})
 	}()
@@ -123,7 +163,7 @@ func (a *App) checkPermissionOnOpen() {
 				a.status = "屏幕录制权限已允许，可以开始截图"
 			}
 			if a.panel != nil {
-				a.panel.Update(func() {})
+				a.panel.Update(func() { a.refreshSettings() })
 			}
 			// A denied request can return while macOS still presents its alert
 			// or System Settings. Never activate our window over that UI.
@@ -137,6 +177,7 @@ func (a *App) checkPermissionOnOpen() {
 }
 
 func (a *App) applySettings() {
+	defer a.refreshSettings()
 	a.settingsError = true
 	shortcut := strings.TrimSpace(a.shortcut)
 	directory := strings.TrimSpace(a.directory)

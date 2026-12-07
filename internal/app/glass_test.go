@@ -28,7 +28,7 @@ func TestGlassChromeKeepsScreenshotOpaque(t *testing.T) {
 		if alpha := img.RGBAAt(int(dest.X+50), int(editorToolbarHeight+dest.Y+50)).A; alpha != 255 {
 			t.Fatalf("screenshot became translucent: alpha=%d", alpha)
 		}
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatal("static glass requests continuous frames")
 		}
 		if dir := os.Getenv("KSANA_ARTIFACTS"); dir != "" {
@@ -85,19 +85,19 @@ func TestCaptureHintsFollowSelectionAndDoNotBlockRelease(t *testing.T) {
 	if dir := os.Getenv("KSANA_ARTIFACTS"); dir != "" {
 		saveTestImage(t, dir, "liquid-glass-capture-hint.png", tt.Image())
 	}
-	tt.Press(150, 180)
-	tt.Move(400, 550)
+	tt.Press(pt(150, 180), 0)
+	tt.MoveTo(pt(400, 550))
 	if _, ok := tt.Find("松开鼠标完成框选"); !ok {
 		t.Fatal("hint did not follow selection state")
 	}
 	if _, ok := tt.Find("截取全屏"); ok {
 		t.Fatal("capture actions remain active while dragging")
 	}
-	tt.Release(400, 550)
+	tt.Release(pt(400, 550))
 	if opened != 1 {
 		t.Fatal("drag release over hint failed to open editor")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("capture glass requests idle frames")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -120,6 +120,7 @@ func TestEditorHintChangesWithToolAndRetainsError(t *testing.T) {
 	}
 	e.status = "导出失败：测试错误"
 	e.statusError = true
+	e.publish()
 	tt.Frame()
 	if _, ok := tt.Find(e.status); !ok {
 		t.Fatal("context hint hid export error")
