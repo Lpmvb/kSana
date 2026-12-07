@@ -24,6 +24,14 @@ import (
 	"kSana/internal/session"
 )
 
+type captureMode int
+
+const (
+	captureScreenshot captureMode = iota
+	captureWindow
+	captureRecord
+)
+
 type Options struct {
 	Demo, Capture, Smoke bool
 	Window               bool
@@ -31,12 +39,20 @@ type Options struct {
 	VerifyEditor         bool
 	VerifyOverlay        bool
 	VerifyWindow         bool
+	VerifyRecord         bool
+	VerifyRecordRegion   bool
+	Record               bool
+	RecordRegionPrompt   bool
+	RecordAudio          bool
+	RecordSeconds        int
+	RecordOutput         string
 	SmokeOutput          string
 	SmokeCount           int
 }
 type settings struct {
-	Shortcut  string
-	Directory string
+	Shortcut    string
+	Directory   string
+	RecordAudio bool
 }
 type App struct {
 	opts                        Options
@@ -48,6 +64,7 @@ type App struct {
 	config                      settings
 	shortcut, directory, status string
 	dirSig                      *ui.Signal[string]
+	audioSig                    *ui.Signal[bool]
 	uiRev                       *ui.Signal[int]
 	exporting, quitting         bool
 	smokeErr                    error
@@ -59,7 +76,11 @@ type App struct {
 	choosingDirectory           bool
 	settingsError               bool
 	menuItems                   map[string]*mygo.MenuItem
+	recordingMenuItems          map[string]*mygo.MenuItem
 	appMenu                     *mygo.Menu
+	recording                   *recordingSession
+	recordingToken              uint64
+	recordAudio                 bool
 }
 
 func Run(opts Options) error {
@@ -67,7 +88,7 @@ func Run(opts Options) error {
 	mygo.App.SetName("kSana")
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {})
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true; a.stop() })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true; a.stop(); a.stopRecordingNow() })
 	mygo.App.WhenReady(a.ready)
 	if err := mygo.App.Run(); err != nil {
 		return err
@@ -86,11 +107,20 @@ func (a *App) ready() {
 		go a.verifyWindow(displays)
 		return
 	}
+	if a.opts.VerifyRecord || a.opts.VerifyRecordRegion {
+		go a.verifyRecording(mygo.Screen.Displays())
+		return
+	}
 	a.loadSettings()
+	a.recordAudio = a.config.RecordAudio
+	if a.opts.RecordAudio {
+		a.recordAudio = true
+		a.config.RecordAudio = true
+	}
 	a.installApplicationMenu()
 	a.panel = mygo.NewWindow(mygo.WindowOptions{
 		Vibrancy: mygo.VibrancyGlass,
-		Title:    "kSana 设置", Width: 520, Height: 480, Hidden: true, DisableResize: true,
+		Title:    "kSana 设置", Width: 520, Height: 520, Hidden: true, DisableResize: true,
 		DisableFullScreen: true, DisableMinimize: true, DisableMaximize: true, Content: ui.View(a.panelView),
 	})
 	appearance.SquareWindowMaterial(a.panel.NativeHandle())
@@ -100,9 +130,13 @@ func (a *App) ready() {
 			e.PreventDefault()
 			a.panel.Hide()
 			a.shortcut, a.directory = a.config.Shortcut, a.config.Directory
+			a.recordAudio = a.config.RecordAudio
 			a.panel.Update(func() {
 				if a.dirSig != nil && a.dirSig.Peek() != a.directory {
 					a.dirSig.Set(a.directory)
+				}
+				if a.audioSig != nil && a.audioSig.Peek() != a.recordAudio {
+					a.audioSig.Set(a.recordAudio)
 				}
 				if a.shortcutRecorder.valueSig != nil && a.shortcutRecorder.valueSig.Peek() != a.shortcut {
 					a.shortcutRecorder.valueSig.Set(a.shortcut)
@@ -130,15 +164,19 @@ func (a *App) ready() {
 		a.fail(err)
 		return
 	}
-	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "开始截图", Click: func(*mygo.MenuItem, *mygo.Window) { a.start() }},
-		{Label: "截取窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.startWindow() }},
-		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel() }},
-		mygo.Separator(), {Role: mygo.RoleQuit},
+	a.tray.OnClick(func() {
+		if a.recording != nil {
+			a.stopRecording()
+			return
+		}
+		a.start()
 	})
-	a.tray.OnClick(a.start)
-	a.tray.OnRightClick(func() { a.tray.SetMenu(menu); defer a.tray.SetMenu(nil); a.tray.PopUpMenu() })
-	mygo.Screen.OnDisplaysChanged(func() { a.stop() })
+	a.tray.OnRightClick(func() {
+		a.tray.SetMenu(a.trayMenu())
+		defer a.tray.SetMenu(nil)
+		a.tray.PopUpMenu()
+	})
+	mygo.Screen.OnDisplaysChanged(func() { a.displaysChanged() })
 	if !a.opts.Demo && !a.opts.EditorDemo && !a.opts.VerifyEditor && !a.opts.Smoke {
 		a.checkPermissionOnOpen()
 	}
@@ -163,6 +201,10 @@ func (a *App) ready() {
 		a.startWindow()
 	} else if a.opts.Demo || a.opts.Capture || a.opts.Smoke {
 		a.start()
+	} else if a.opts.RecordRegionPrompt {
+		a.startRegionRecording()
+	} else if a.opts.Record {
+		a.startFullRecording()
 	} else {
 		a.showPanel()
 	}
@@ -190,18 +232,28 @@ func (a *App) fail(err error) {
 	}
 }
 
-func (a *App) start() { a.beginCapture(false) }
+func (a *App) start() {
+	if a.recording != nil {
+		a.status = "正在录屏，请先停止录屏"
+		return
+	}
+	a.beginCapture(captureScreenshot)
+}
 
 func (a *App) startWindow() {
+	if a.recording != nil {
+		a.status = "正在录屏，请先停止录屏"
+		return
+	}
 	if a.opts.Demo || a.opts.VerifyOverlay {
 		a.start()
 		return
 	}
-	a.beginCapture(true)
+	a.beginCapture(captureWindow)
 }
 
-func (a *App) beginCapture(windowMode bool) {
-	if a.exporting || a.quitting || a.permissionRequestPending {
+func (a *App) beginCapture(mode captureMode) {
+	if a.exporting || a.quitting || a.permissionRequestPending || a.recording != nil {
 		return
 	}
 	token, ok := a.gate.Begin()
@@ -262,19 +314,21 @@ func (a *App) beginCapture(windowMode bool) {
 				a.finishSmoke(images, began)
 				return
 			}
-			a.showOverlays(displays, images, began, ctx, token, windowMode)
+			a.showOverlays(displays, images, began, ctx, token, mode)
 		})
 	}()
 }
 
-func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began time.Time, ctx context.Context, token uint64, windowMode bool) {
+func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began time.Time, ctx context.Context, token uint64, mode captureMode) {
 	nearest := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).ID
-	windowsEnabled := !a.opts.Demo && !a.opts.VerifyOverlay
+	windowMode := mode == captureWindow
+	recordMode := mode == captureRecord
+	windowsEnabled := !a.opts.Demo && !a.opts.VerifyOverlay && !recordMode
 	for i, d := range displays {
 		o := &overlay{doc: &editor.Document{Image: images[i], Width: float64(d.Bounds.Width), Height: float64(d.Bounds.Height)},
-			bitmap: ui.NewBitmap(images[i]), onCancel: a.stop, sessionCtx: ctx, sessionToken: token,
+			bitmap: ui.NewBitmap(images[i]), onCancel: a.stop, sessionCtx: ctx, sessionToken: token, displayID: d.ID,
 			screenBounds: ui.Rect{X: float32(d.Bounds.X), Y: float32(d.Bounds.Y), W: float32(d.Bounds.Width), H: float32(d.Bounds.Height)},
-			scale:        d.ScaleFactor}
+			scale:        d.ScaleFactor, recording: recordMode}
 		// Demo and overlay verification have no screen-recording promise;
 		// window capture needs the live shareable windows and is hidden.
 		if windowsEnabled {
@@ -294,8 +348,12 @@ func (a *App) showOverlays(displays []mygo.Display, images []*image.RGBA, began 
 				}
 			}
 		}
-		o.onExport = func(save bool) { a.export(o, save) }
-		o.onEdit = func() { a.openEditor(o) }
+		if recordMode {
+			o.onRecord = func(selection editor.Rect) { a.recordRegion(o, selection) }
+		} else {
+			o.onExport = func(save bool) { a.export(o, save) }
+			o.onEdit = func() { a.openEditor(o) }
+		}
 		a.overlays = append(a.overlays, o)
 		o.win = mygo.NewWindow(mygo.WindowOptions{
 			Title: "kSana 截图", X: d.Bounds.X, Y: d.Bounds.Y, Width: d.Bounds.Width, Height: d.Bounds.Height,
@@ -464,6 +522,7 @@ func (a *App) loadSettings() {
 		a.config.Directory = filepath.Join(home, "Pictures", "kSana")
 	}
 	a.shortcut, a.directory = a.config.Shortcut, a.config.Directory
+	a.recordAudio = a.config.RecordAudio
 }
 
 // Match directory entry spelling, not Stat: macOS volumes commonly treat

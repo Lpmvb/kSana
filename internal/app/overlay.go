@@ -24,10 +24,13 @@ type overlay struct {
 	text           string
 	magnify        bool
 	glassHints     bool
+	displayID      int64
+	recording      bool
 	onActivate     func()
 	onCancel       func()
 	onExport       func(bool)
 	onEdit         func()
+	onRecord       func(editor.Rect)
 
 	// Window capture: the App lists windows once per toggle and applies
 	// the same list to every display's overlay.
@@ -119,7 +122,7 @@ func (o *overlay) registerShortcuts() {
 	ui.Shortcut(0, ui.KeyEnter, func() { o.confirmKey() })
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() { o.confirmKey() })
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
-		if o.windowMode || o.onExport == nil {
+		if o.windowMode || o.onRecord != nil || o.onExport == nil {
 			return
 		}
 		o.onExport(true)
@@ -148,12 +151,19 @@ func (o *overlay) registerShortcuts() {
 	})
 }
 
-// confirmKey copies the region, or captures the window under the pointer.
+// confirmKey copies the region, starts a recording, or captures the window.
 func (o *overlay) confirmKey() {
 	if o.windowMode {
 		if o.hasHover && !o.windowBusy {
 			o.requestWindow()
 		}
+		return
+	}
+	if o.onRecord != nil {
+		if o.doc.CropBounds().Empty() {
+			o.doc.SelectAll()
+		}
+		o.onRecord(o.doc.Selection)
 		return
 	}
 	if o.onEdit != nil {
@@ -202,7 +212,7 @@ func (o *overlay) windowCanvas() {
 		}
 	})
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) { o.paintWindow(p, r) })
-	if o.onEdit != nil {
+	if o.onEdit != nil && !o.recording {
 		o.captureHint()
 	}
 }
@@ -242,8 +252,8 @@ func (o *overlay) regionCanvas() {
 		}
 	})
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) { o.paint(p, r, over) })
-	ui.Show(func() bool { o.uiRev.Get(); return !o.dragging && o.onEdit == nil }, func() { o.toolbar() })
-	if o.onEdit != nil {
+	ui.Show(func() bool { o.uiRev.Get(); return !o.dragging && o.onEdit == nil && !o.recording }, func() { o.toolbar() })
+	if o.onEdit != nil || o.onRecord != nil {
 		o.captureHint()
 	}
 }
@@ -295,6 +305,13 @@ func (o *overlay) finishRegionDrag() bool {
 			o.doc.Marks = append(o.doc.Marks, *o.draft)
 		}
 		o.draft = nil
+	}
+	if o.onRecord != nil {
+		if !o.doc.CropBounds().Empty() {
+			o.onRecord(o.doc.Selection)
+			return true
+		}
+		return false
 	}
 	if o.onEdit != nil && !o.doc.CropBounds().Empty() {
 		o.onEdit()
@@ -652,6 +669,12 @@ func (o *overlay) toolbar() {
 }
 
 func (o *overlay) hintText() (string, string) {
+	if o.recording {
+		if o.dragging {
+			return "松开鼠标开始录制", "Esc 取消本次录屏"
+		}
+		return "拖动选择录制区域", "松开鼠标开始录制 · Esc 取消 · 只录制选区内画面"
+	}
 	if o.windowMode {
 		switch {
 		case o.windowBusy:
@@ -743,6 +766,16 @@ func (o *overlay) windowHintActions() {
 
 func (o *overlay) regionHintActions() {
 	// The callback is installed before the overlay view is made.
+	if o.onRecord != nil {
+		ui.Button("录制全屏").Tooltip("录制整个显示器 · ⌘A").Style(s.Radius(16), s.Height(32)).OnClick(func() {
+			o.doc.SelectAll()
+			o.onRecord(o.doc.Selection)
+		})
+		ui.Button("取消").Tooltip("取消录屏 · Esc").Style(s.Radius(16), s.Height(32)).OnClick(func() {
+			o.onCancel()
+		})
+		return
+	}
 	if o.onWindowModeChanged != nil {
 		ui.Button("窗口").Label("截取窗口").Tooltip("截取应用窗口 · W").Style(s.Radius(16), s.Height(32)).OnClick(func() {
 			o.toggleWindowMode()

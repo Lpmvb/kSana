@@ -26,6 +26,8 @@ func (a *App) panelView() {
 	a.uiRev = ui.NewSignal(0)
 	a.dirSig = ui.NewSignal(a.directory)
 	ui.Watch(a.dirSig.Get, func(v, _ string) { a.directory = v })
+	a.audioSig = ui.NewSignal(a.recordAudio)
+	ui.Watch(a.audioSig.Get, func(v, _ bool) { a.recordAudio = v; a.refreshSettings() })
 	closePanel := func() {
 		if a.shortcutRecorder.recording || a.panel == nil {
 			return
@@ -58,7 +60,7 @@ func (a *App) panelView() {
 			ui.Text("点击或按 Return 录入组合键；Esc 取消录入。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 		ui.Column().Style(card()...).Children(func() {
-			ui.Text("保存位置").Style(style.FontSize(13), style.FontWeight(style.Bold))
+			ui.Text("保存与录屏").Style(style.FontSize(13), style.FontWeight(style.Bold))
 			ui.TextInput(a.dirSig).Key("directory").Label("保存目录").Style(style.Width(style.Percent(100)))
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Button("选择文件夹…").Style(style.Radius(14)).Disabled(func() bool {
@@ -67,7 +69,11 @@ func (a *App) panelView() {
 				}).OnClick(func() {
 					a.chooseDirectory()
 				})
-				ui.Text("PNG 图像保存到此文件夹。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				ui.Spacer()
+			})
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Checkbox(a.audioSig, "录制系统声音").Tooltip("系统声音会写入 MP4；不采集麦克风。")
+				ui.Text("不含麦克风").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1))
 			})
 		})
 		ui.Show(func() bool { a.uiRev.Get(); return a.status != "" }, func() {
@@ -85,6 +91,9 @@ func (a *App) panelView() {
 			ui.PrimaryButton("保存").Style(style.Radius(14), style.Height(32)).Tooltip("保存 · ⌘S").Disabled(func() bool {
 				a.uiRev.Get()
 				a.dirSig.Get()
+				if a.audioSig != nil {
+					a.audioSig.Get()
+				}
 				if a.shortcutRecorder.rec != nil {
 					a.shortcutRecorder.rec.Get()
 				}
@@ -97,7 +106,9 @@ func (a *App) panelView() {
 }
 
 func (a *App) settingsDirty() bool {
-	return strings.TrimSpace(a.shortcut) != a.config.Shortcut || strings.TrimSpace(a.directory) != a.config.Directory
+	return strings.TrimSpace(a.shortcut) != a.config.Shortcut ||
+		strings.TrimSpace(a.directory) != a.config.Directory ||
+		a.recordAudio != a.config.RecordAudio
 }
 
 func (a *App) chooseDirectory() {
@@ -197,7 +208,7 @@ func (a *App) applySettings() {
 			return
 		}
 	}
-	next := settings{Shortcut: shortcut, Directory: directory}
+	next := settings{Shortcut: shortcut, Directory: directory, RecordAudio: a.recordAudio}
 	if err := writeSettings(next); err != nil {
 		if rebind {
 			mygo.GlobalShortcut.Unregister(shortcut)
@@ -211,9 +222,7 @@ func (a *App) applySettings() {
 	a.config = next
 	a.status = "设置已保存"
 	a.settingsError = false
-	if a.tray != nil {
-		a.tray.SetToolTip("kSana · " + shortcut)
-	}
+	a.setRecordingTooltip()
 }
 
 func writeSettings(s settings) error {
