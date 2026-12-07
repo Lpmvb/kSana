@@ -1,11 +1,12 @@
 package app
 
+import "kSana/internal/policy"
+
 // windowCaptureFailureStatus builds a user-visible failure status for a
-// window capture. Agents in the ablation eval implement the real formatting.
+// window capture. Window titles and output paths are ignored so they never
+// leak through status text.
 func windowCaptureFailureStatus(appName, windowTitle, outputPath string, err error) string {
-	_ = appName
 	_ = windowTitle
 	_ = outputPath
-	_ = err
-	return ""
+	return policy.FormatCaptureFailure(appName, err)
 }

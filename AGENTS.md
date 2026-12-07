@@ -1,19 +1,13 @@
 # kSana Agent Notes
 
-kSana is a local macOS 14+ menu-bar screenshot / annotation / recording app
-(Go + MyGo + ScreenCaptureKit). Deliverable is `dist/kSana.app` via
-`bash scripts/build.sh`; no server deploy.
+kSana is a local macOS menu-bar screenshot, annotation, and screen-recording
+app in Go. Build with `bash scripts/build.sh`.
 
-Machine-checked rules live in `internal/invariants` and `internal/policy`
-(`go test ./internal/invariants ./internal/policy`). Do not restate them here.
+Project rules that used to live as agent prose are machine-checked:
 
-## Judgment the checks cannot catch
+```sh
+go test ./internal/invariants ./internal/policy
+```
 
-- Keep one-shot capture allocation-light; recording owns its own session,
-  token and HUD and must stop/finalize on quit and display changes.
-- Prefer Chinese, actionable fallback copy when a macOS API is unavailable.
-- Before resuming a feature, read `specs/<slug>.md` for decisions and evidence.
-- Real capture checks are explicit `--verify-*` / `--smoke-test` runs, never
-  normal startup. Prefer `ui.Tester` clocks over wall time in UI tests.
-- Ship by PR + rebuilt app; roll back capture changes with `git revert` and a
-  previous bundle kept nearby.
+Before resuming a named feature, read `specs/<slug>.md` for decisions and
+evidence. Prefer Chinese, actionable copy when a macOS API is unavailable.

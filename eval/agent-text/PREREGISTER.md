@@ -46,3 +46,8 @@ condition X.
 - Judge model is distinct from the implementer model.
 - Automated probes in `probes/` are authoritative for the mechanical rubric;
   judge only scores residual judgment (Chinese copy quality, session safety).
+
+## Result (filled after runs)
+
+See `SCORECARD.md`. med(A)=med(B)=med(C)=10 → prune rule keeps minimal
+AGENTS; full and domain-only extras failed the ≥2 gap test for these tasks.

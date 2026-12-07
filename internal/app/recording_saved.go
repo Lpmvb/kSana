@@ -1,9 +1,10 @@
 package app
 
 // recordingSavedLabel reports whether a recording stop may surface a "saved"
-// status. Agents in the ablation eval implement the real rule.
+// status. Stop alone is not enough; output-finished must also have been seen.
 func recordingSavedLabel(stopErr error, finishObserved bool) (label string, ok bool) {
-	_ = stopErr
-	_ = finishObserved
-	return "", false
+	if stopErr != nil || !finishObserved {
+		return "", false
+	}
+	return "录屏已保存", true
 }
