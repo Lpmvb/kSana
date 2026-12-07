@@ -1,6 +1,6 @@
 # kSana
 
-使用 **MyGo v0.7.1 原生 UI、Metal 和 ScreenCaptureKit** 的 macOS 截图与录屏程序。
+使用 **MyGo v1.0.0-beta.4 原生 UI、Metal 和 ScreenCaptureKit** 的 macOS 截图与录屏程序。
 编辑界面参考用户提供的 Shottr 截图：顶部图标工具栏、棋盘格画布、居中图像、颜色读数、尺寸与缩放。
 
 ## 打开应用
@@ -12,7 +12,7 @@
 - 截图时按 **W**（或点底部“窗口”）进入窗口截图：移动鼠标高亮应用窗口，点击、**Enter** 或 **⌘C** 截取整个窗口；**W** 返回框选。
 - 编辑器 **⌘C / Enter** 复制成功后关闭窗口、**⌘S** 保存、**Esc** 关闭窗口。文字工具中 Enter 留给文字输入。
 - 图片默认保存到 **~/Pictures/kSana**；右键菜单栏图标 →“设置”可修改目录和快捷键。
-- 快捷键点击后直接按组合键录入，再点“应用设置”保存；Esc 取消录入，录入期间暂停原快捷键。
+- 快捷键点击后直接按组合键录入，再点“保存”写入设置；Esc 取消录入，录入期间暂停原快捷键。
 - 截图时 **Esc** 取消、**⌘A** 选中全屏、**空格** 开关放大镜、**W** 切换窗口截图。菜单栏图标右键菜单和“文件”菜单也可直接“截取窗口”。
 - 录屏需要 **macOS 15+**：右键菜单栏图标或“文件”菜单 →“录制全屏”（3 秒倒计时）或“录制区域…”（拖动后立即开始）；录制中左键点击菜单栏图标或选“停止录屏”结束。右上角 HUD 显示计时，保存时显示“正在保存”。
 - 录屏为 H.264 MP4、30 fps、原生像素，包含光标和点击高亮；默认不录声音。设置 →“录制系统声音”可包含系统声音；麦克风暂不支持。HUD 和 kSana 的其他窗口不会出现在录像中。
@@ -54,12 +54,12 @@
 
 ## 构建
 
-要求 macOS 14+、Xcode Command Line Tools 和 Go；录屏功能需要 macOS 15+。MyGo v0.7.1 要求 Go 1.27.3；GOTOOLCHAIN=auto 会自动获取匹配工具链。
+要求 macOS 14+、Xcode Command Line Tools 和 Go；录屏功能需要 macOS 15+。MyGo v1.0.0-beta.4 要求 Go 1.27.3；GOTOOLCHAIN=auto 会自动获取匹配工具链。
 
     bash scripts/build.sh
     open dist/kSana.app
 
-应用图标及菜单栏单色图标已内置（`packaging/brand/kSana.icns`、托盘 `tray.png`）。需要重做图标时用 `python3 scripts/brand.py` 生成 iconset，再 `iconutil -c icns` 写出 icns。菜单栏图标使用 macOS 模板图像，自动适配明暗外观。
+应用图标与菜单栏模板图标已内置：`packaging/brand/kSana.icns`、`internal/app/assets/brand/tray.png`。重做时安装 Pillow 后运行 `python3 scripts/brand.py`（本地生成 iconset 与 tray），再 `iconutil -c icns packaging/brand/kSana.iconset -o packaging/brand/kSana.icns`；中间产物 `app-icon.png` / `kSana.iconset` 不必入库。菜单栏图标使用 macOS 模板图像，自动适配明暗外观。
 
 应用本身无需安装 Go。截图模块使用一层小型 Objective-C/cgo 桥接，调用系统的 SCScreenshotManager；MyGo 本身仍为原生 UI，不启动 WebView。当前包是本地 ad-hoc 签名，面向外部分发还需开发者签名与公证。
 

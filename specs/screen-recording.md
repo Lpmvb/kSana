@@ -1,8 +1,8 @@
 # 录屏支持
 
-Status: Accept | Size: L | Branch: feat/screen-recording | Updated: 2026-11-13
+Status: Done | Size: L | Branch: main | Updated: 2026-12-07
 Run: autopilot — release scope: PR, UI trial: keep（首个可运行切片后试一次）
-Next: ⑥ 等待用户验收 PR #1；验收通过后合并，并完成 retro。
+Next: 无（PR #1 已合入 main，Retro 已完成）。可选后续见 Retro：macOS 14/TCC 撤销、显示器断开、多屏与长时录制实测。
 
 ## Requirement
 **Problem**: 目前 kSana 只能截取单帧图像。需要演示操作、复现问题或录教程的用户必须另装录屏工具，录完还要再导入其他工具；kSana 已有的框选、窗口枚举和保存目录帮不上忙。
@@ -42,7 +42,7 @@ Current state:
 - 截图入口在 `internal/app/app.go`（`beginCapture`/`showOverlays`/`stop`）、`overlay.go`（冻结画面、框选、窗口模式、底部提示）、`menus.go`（应用菜单）和设置页 `settings.go`。
 - 保存目录、旧目录迁移、`settings.json` 兼容逻辑已存在；`savePNG` 使用纳秒时间戳 + `O_EXCL` 避免覆盖。
 - 菜单栏 `mygo.Tray` 支持动态菜单和 tooltip；`mygo.NewNotification` 可在打包应用里发通知；`mygo.Shell.ShowItemInFolder` 可定位文件。
-- HUD 可用 MyGo 原生 `ui` 窗口：`Panel` 浮于全屏应用之上、`Transparent` + `CornerRadius` 做圆角、`glass.Glass` 采样一次性桌面背景、`ui.Context.Now/After` 驱动计时；已有编辑器/浮层的 headless `ui.Tester` 测试模式。
+- HUD 用 MyGo v1.0.0-beta.4 原生 `ui` 窗口：`Panel` 浮于全屏应用之上、`Transparent` + `CornerRadius` 做圆角、`glass.Glass`/`hintMaterial` 采样一次性桌面背景；计时用 `ui.Current().Now`/`After`；界面刷新走 retained `ui.Signal`（如 `uiRev`）；已有编辑器/浮层的 headless `ui.Tester` 测试模式。
 - 屏幕录制权限已由应用持有（`dist/kSana.app/Contents/MacOS/kSana --smoke-test` 实测 3840×2160，耗时约 1.0 s）。
 
 Feasibility spike（2026-11-13，/tmp/ksana-rec-spike，未入库）:
@@ -117,7 +117,7 @@ type recordingSession struct {
 **Boundaries & interfaces**:
 - `internal/capture/recording_darwin.{h,m,go}`: `RecordingSupported`, `StartRecording`, `(*Recorder).Stop/Status/Free`, `ProbeVideo`, `SampleVideoPixel`. `StartRecording` blocks while ScreenCaptureKit prepares; callers run it on a goroutine. `MSRecorder` is `__bridge_retained` and released by `Free` after `Stop`.
 - `internal/app/recording.go`: session state machine, paths, menu/tray state, notifications, monitor goroutine, `getrusage` performance logging.
-- `internal/app/recording_hud.go`: HUD window and view; reads phase/started/countdown/message, calls `onStop`/`onClose`.
+- `internal/app/recording_hud.go`: HUD window and view; phase/started/countdown/message via retained `ui.Signal` (`uiRev`) for redraw; calls `onStop`/`onClose`.
 - `internal/app/overlay.go`: add record-selection mode (`onRecord`, `recording`), hide toolbar, reuse frozen canvas and size badge.
 - `internal/app/app.go` / `menus.go` / `settings.go`: entry points, recording guard, menu items, settings field `RecordAudio`.
 - `internal/session/gate.go`: add `Active()` so recording and screenshot sessions cannot overlap.
@@ -178,7 +178,7 @@ Critique（2026-11-13，fresh-model review）:
 | HUD/selection visuals | `KSANA_ARTIFACTS=artifacts go test ./internal/app -run 'RecordingHUD|RegionRecordingOverlay'` | writes HUD/selection PNGs under `artifacts/` |
 | 4K performance | `--record --record-seconds 12 --record-output artifacts/perf-recording-final.mp4` | 11.3 s / 51 frames, 125 KB, app CPU 168 ms, max RSS 215 MiB (single sample, static desktop) |
 
-**Ship plan**: build `dist/kSana.app`; run `--smoke-test`, `--verify-window`, `--verify-editor`, `--verify-overlay`, `--verify-record` (video and audio); create a PR from `feat/screen-recording`; attach screenshots and the verification table. No deploy.
+**Ship plan**（已完成）: PR #1 已从 `feat/screen-recording` 合入 `main`。本地验收：build `dist/kSana.app`，跑 `--smoke-test`、`--verify-window`、`--verify-editor`、`--verify-overlay`、`--verify-record`（含 audio）。HUD/选区图用 `KSANA_ARTIFACTS=artifacts` 再生到 `artifacts/`，不再入库 mock/impl 截图。
 **Rollback plan**: `git revert` the merge commit, rebuild `dist/kSana.app`; recordings already on disk stay. If recording regresses screenshots, revert the recording commits and keep the screenshot baseline.
 
 
